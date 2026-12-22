@@ -9,11 +9,12 @@ in vec4 tint;
 in vec3 normal, player;
 flat in int mat;
 flat in float glow;
-/* RENDERTARGETS: 0,1,2,12 */
+/* RENDERTARGETS: 0,1,2,12,13 */
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outData;
 layout(location = 2) out vec4 outNormal;
 layout(location = 3) out vec4 outRelief;
+layout(location = 4) out vec4 outAlbedo;
 #ifdef TERRAIN
 in vec2 tileMid, tileHalf;
 uniform ivec2 atlasSize;
@@ -22,25 +23,94 @@ float height(vec2 p) {
     vec4 t = textureLod(gtexture, clamp(p, tileMid - tileHalf + e, tileMid + tileHalf - e), 0.0);
     return mix(0.5, luma(t.rgb), t.a);
 }
-// Reads the block texture as a height field, so every painted pixel gets a real edge.
-vec3 relief(vec3 n, float power, float dist) {
+#ifdef PBR
+uniform sampler2D normals, specular;
+#endif
+// World directions in which the texture runs right and down, and texture units per block.
+struct Frame { vec3 t; vec3 b; float scale; bool ok; };
+Frame frameOf(vec2 gx, vec2 gy) {
     vec3 px = dFdx(player), py = dFdy(player);
-    vec2 ux = dFdx(uv), uy = dFdy(uv);
-    float det = ux.x * uy.y - uy.x * ux.y;
-    if (abs(det) < 1e-14 || atlasSize.x < 16) return n;
-    vec3 t = normalize((px * uy.y - py * ux.y) * sign(det)), b = normalize((py * ux.x - px * uy.x) * sign(det));
-    vec2 e = 0.65 / vec2(atlasSize);
-    float x = height(uv - vec2(e.x, 0.0)) - height(uv + vec2(e.x, 0.0));
-    float y = height(uv - vec2(0.0, e.y)) - height(uv + vec2(0.0, e.y));
-    return normalize(n + (t * x + b * y) * power * (1.0 - smoothstep(14.0, 40.0, dist)));
+    float det = gx.x * gy.y - gy.x * gx.y;
+    Frame f; f.ok = abs(det) > 1e-14 && atlasSize.x >= 16;
+    vec3 t = (px * gy.y - py * gx.y) / (f.ok ? det : 1.0), b = (py * gx.x - px * gy.x) / (f.ok ? det : 1.0);
+    f.scale = 1.0 / max(length(t), 1e-6);
+    f.t = normalize(t + 1e-9); f.b = normalize(b + 1e-9);
+    return f;
 }
+// Fallback for blocks without material maps: reads the picture itself as a height field.
+vec3 relief(vec3 n, Frame f, vec2 at, float power, float dist) {
+    vec2 e = 0.65 / vec2(atlasSize);
+    float x = height(at - vec2(e.x, 0.0)) - height(at + vec2(e.x, 0.0));
+    float y = height(at - vec2(0.0, e.y)) - height(at + vec2(0.0, e.y));
+    return normalize(n + (f.t * x + f.b * y) * power * (1.0 - smoothstep(14.0, 40.0, dist)));
+}
+#ifdef PBR
+vec2 wrapTile(vec2 p) {
+    vec2 s = max(tileHalf * 2.0, vec2(1e-6)), e = 0.02 / vec2(atlasSize);
+    return clamp(tileMid + (fract((p - tileMid) / s + 0.5) - 0.5) * s, tileMid - tileHalf + e, tileMid + tileHalf - e);
+}
+float depthAt(vec2 p) { float h = textureLod(normals, wrapTile(p), 0.0).a; return h < 0.003 ? 0.0 : 1.0 - h; }
+// Walks into the height map until the view ray meets the surface. Returns the hit depth, 0 to 1.
+float sink(inout vec2 at, vec3 v, float metres, float scale, float dither) {
+    int steps = PARALLAX == 2 ? 56 : 26;
+    vec2 run = v.xy / max(-v.z, 0.12) * metres * scale / float(steps);
+    float d = 0.0, layer = 1.0 / float(steps);
+    vec2 p = at + run * dither * 0.6;
+    for (int i = 0; i < steps; i++) {
+        if (depthAt(p) <= d) break;
+        p += run; d += layer;
+    }
+    vec2 back = -run * 0.5; float bd = -layer * 0.5;                              // close in on the exact spot
+    for (int i = 0; i < 5; i++) {
+        if (depthAt(p + back) <= d + bd) { p += back; d += bd; }
+        back *= 0.5; bd *= 0.5;
+    }
+    at = wrapTile(p);
+    return d;
+}
+float sinkShadow(vec2 at, float d, vec3 l, float metres, float scale, float dither) {
+    if (l.z < 0.03 || d < 0.01) return 1.0;
+    float dark = 0.0;
+    vec2 run = l.xy / max(l.z, 0.12) * metres * scale * d / 14.0;
+    for (int i = 0; i < 14; i++) {
+        float k = float(i) + 0.3 + dither * 0.7;
+        dark = max(dark, (d * (1.0 - k / 14.0) - depthAt(at + run * k)) * 14.0);
+    }
+    return 1.0 - sat(dark);
+}
+#endif
 #endif
 void main() {
 #ifdef UNTEXTURED
     vec4 c = tint; float ao = 1.0;
 #else
-    vec4 c = texture(gtexture, uv);
+    vec2 at = uv;
     float ao = 1.0;
+  #ifdef TERRAIN
+    vec2 gx = dFdx(uv), gy = dFdy(uv);
+    Frame fr = frameOf(gx, gy);
+    float metres = length(player), groove = 1.0;
+    bool mapped = false;
+    vec4 nm = vec4(0.5, 0.5, 1.0, 1.0), sm = vec4(0.0);
+    #ifdef PBR
+    vec4 nMid = textureLod(normals, tileMid, 3.0), sMid = textureLod(specular, tileMid, 3.0);
+    mapped = fr.ok && (dot(sMid, vec4(1.0)) > 0.01 || any(greaterThan(abs(nMid - vec4(0.4985, 0.4985, 1.0, 1.0)), vec4(0.03))));
+      #if PARALLAX > 0
+    if (mapped && metres < 28.0 && mat != M_PLANT && mat != M_LEAVES && mat != M_WATER) {
+        vec3 fn = normalize(gl_FrontFacing ? normal : -normal), v = player / metres;
+        vec3 vt = vec3(dot(v, fr.t), dot(v, fr.b), dot(v, fn));
+        float deep = 0.25 * PARALLAX_DEPTH * (1.0 - smoothstep(16.0, 28.0, metres)), dith = ditherIGN(gl_FragCoord.xy);
+        float d = sink(at, vt, deep, fr.scale, dith);
+        vec3 l = normalize(viewDirToPlayer(shadowLightPosition));
+        groove = sinkShadow(at, d, vec3(dot(l, fr.t), dot(l, fr.b), dot(l, fn)), deep, fr.scale, dith);
+    }
+      #endif
+    if (mapped) { nm = textureGrad(normals, at, gx, gy); sm = textureGrad(specular, at, gx, gy); }
+    #endif
+    vec4 c = textureGrad(gtexture, at, gx, gy);
+  #else
+    vec4 c = texture(gtexture, uv);
+  #endif
   #ifdef TERRAIN
     c.rgb *= tint.rgb; ao = tint.a;
   #else
@@ -61,6 +131,13 @@ void main() {
         float warm = smoothstep(0.52, 0.86, peak) * smoothstep(0.30, 0.55, luma(c.rgb));
         emit = warm * (0.35 + 0.65 * glow);
     }
+    float smoothness = sm.r, porous = 0.5;
+    if (mapped) {
+        ao *= mix(1.0, nm.b, 0.85);
+        float e = sm.a > 0.998 ? 0.0 : sm.a;                                     // 255 is reserved for "no light"
+        if (e > 0.02) emit = e;
+        porous = sm.b * 255.0 < 64.5 ? sm.b * 255.0 / 64.0 : 0.0;
+    }
     vec3 w = player + cameraPosition;
     float open = m == M_INDOOR || underGlass(w) ? 0.0 : smoothstep(0.90, 0.97, lm.y);
     float snowing = texelFetch(colortex7, ivec2(0), 0).a;
@@ -79,7 +156,8 @@ void main() {
         float pool = cloudy(w.xz * 0.33) * 0.65 + cloudy(w.xz * 1.1 + 40.0) * 0.35;
         float wet = wetness * (1.0 - snowing) * open;
         float puddle = smoothstep(0.50, 0.62, pool) * wet;
-        albedo *= 1.0 - 0.42 * wet * (0.5 + 0.5 * puddle);
+        albedo *= 1.0 - 0.42 * wet * (0.5 + 0.5 * puddle) * (mapped ? 0.55 + 0.9 * porous : 1.0);
+        smoothness = mix(smoothness, 0.84, wet * 0.62 * (1.0 - 0.6 * porous));
         shine = max(shine, 0.34 * wet + 0.62 * puddle);
         if (puddle > 0.55 && m != M_ICE) m = M_PUDDLE;
     }
@@ -94,11 +172,23 @@ void main() {
     }
   #endif
 #endif
-    vec3 rn = n; float rough = 0.75;
+    vec3 rn = n; float rough = 0.75, f0 = 0.04, sunk = 1.0;
 #ifdef TERRAIN
-    if (RELIEF > 0.0 && m != M_PLANT && m != M_WATER) {
+    if (m == M_METAL) f0 = 0.45;
+    sunk = groove;
+    if (mapped && m != M_PLANT && m != M_PUDDLE && m != M_WATER) {
+        vec2 k = nm.xy * (255.0 / 127.0) - 1.0;
+        k *= 1.0 - smoothstep(60.0, 110.0, metres);
+        rn = normalize(fr.t * k.x + fr.b * k.y + n * sqrt(max(1.0 - dot(k, k), 0.02)));
+        if (dot(rn, -normalize(player)) < 0.02) rn = normalize(rn - normalize(player) * 0.15);
+        rough = max(1.0 - smoothness, 0.06);
+        bool metal = sm.g > 0.9;
+        f0 = metal ? 1.0 : clamp(sm.g, 0.02, 0.9);
+        if (m != M_ICE) shine = max(shine * 0.4, metal ? 1.0 : smoothstep(0.30, 0.80, smoothness));
+        if (m == M_SNOW) { shine = 0.0; rough = max(rough, 0.7); }
+    } else if (fr.ok && RELIEF > 0.0 && m != M_PLANT && m != M_WATER) {
         float power = m == M_ICE ? 0.12 : m == M_SNOW ? 0.9 : m == M_LEAVES ? 0.8 : m == M_METAL ? 0.7 : 1.5;
-        rn = relief(n, power * RELIEF * (1.0 - 0.8 * emit), length(player));
+        rn = relief(n, fr, at, power * RELIEF * (1.0 - 0.8 * emit), length(player));
         if (m == M_SNOW) {                                                       // soft wind ripples
             vec3 a = abs(n); vec2 s = a.y > 0.5 ? w.xz : a.x > 0.5 ? w.zy : w.xy;
             float h0 = cloudy(s * 2.3) + 0.5 * cloudy(s * 7.1), hx = cloudy(s * 2.3 + vec2(0.23, 0.0)) + 0.5 * cloudy(s * 7.1 + vec2(0.71, 0.0)), hy = cloudy(s * 2.3 + vec2(0.0, 0.23)) + 0.5 * cloudy(s * 7.1 + vec2(0.0, 0.71));
@@ -109,7 +199,8 @@ void main() {
         rough = mix(rough, 0.22, sat(shine * 1.2) * float(m == M_PUDDLE || m == M_ICE));
     }
 #endif
-    outRelief = vec4(octEncode(rn), rough, 1.0);
+    outRelief = vec4(octEncode(rn), rough, packSurface(f0, sunk));
+    outAlbedo = vec4(sqrt(albedo), 1.0);
     outColor = vec4(albedo, 1.0);
     outData = vec4(lm, (float(m) + 0.5) / 255.0, emit);
     outNormal = vec4(octEncode(n), shine, ao);

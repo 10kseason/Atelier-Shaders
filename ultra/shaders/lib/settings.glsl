@@ -13,6 +13,9 @@ const float voxelDistance = 128.0;
 #define GI_I 1.0 // [0.6 0.8 1.0 1.25 1.5]
 #define GI_HISTORY 40 // [16 28 40 64]
 #define RT_REFLECT // Trace reflections beyond the screen
+#define PBR // Read normal and specular maps from the resource pack
+#define PARALLAX 1 // [0 1 2]
+#define PARALLAX_DEPTH 1.0 // [0.5 1.0 1.5 2.0 3.0]
 #define RELIEF 1.0 // [0.0 0.5 1.0 1.5 2.0]
 #define LAMP_MIST 1.0 // [0.0 0.5 1.0 1.5 2.0]
 #define AUTO_EXPOSURE // Eyes adapt to the scene
@@ -73,6 +76,8 @@ const int noiseTextureResolution = 256;
 #ifdef VIGNETTE
 #endif
 #ifdef RT_REFLECT
+#endif
+#ifdef PBR
 #endif
 #ifdef AUTO_EXPOSURE
 #endif

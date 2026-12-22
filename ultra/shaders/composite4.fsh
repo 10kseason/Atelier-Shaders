@@ -1,37 +1,35 @@
 #version 430 compatibility
+// Camera lens for screenshots. Focus follows the middle of the picture.
 #include "/lib/common.glsl"
-#include "/lib/tiles.glsl"
-const bool colortex0MipmapEnabled = true;
-uniform sampler2D colortex0;
-layout(rgba16f) uniform image2D colorimg8;
+uniform sampler2D colortex0, depthtex0;
+uniform float centerDepthSmooth;
 in vec2 uv;
-/* RENDERTARGETS: 5 */
-layout(location = 0) out vec4 outBloom;
+/* RENDERTARGETS: 0 */
+layout(location = 0) out vec4 outColor;
+float metres(float d) { vec4 v = gbufferProjectionInverse * vec4(0.0, 0.0, d * 2.0 - 1.0, 1.0); return -v.z / v.w; }
+float circle(float z, float focus) {
+    float lens = float(DOF) * 0.0042;
+    return clamp((z - focus) / max(z, 0.1) * lens * 6.0 / max(sqrt(focus), 0.8), -0.016, 0.016);
+}
 void main() {
-    vec3 sum = vec3(0.0);
-    for (int i = 0; i < 6; i++) {
-        vec4 r = tileRect(i);
-        vec2 t = (uv - r.xy) / r.zw;
-        float px = 2.0 * exp2(float(i)) / viewWidth;
-        if (t.x < -4.0 * px || t.y < -4.0 * px * aspectRatio || t.x > 1.0 + 4.0 * px || t.y > 1.0 + 4.0 * px * aspectRatio) continue;
-        const float w[5] = float[5](0.227, 0.194, 0.122, 0.054, 0.016);
-        for (int k = -4; k <= 4; k++) {
-            vec3 c = textureLod(colortex0, clamp(t + vec2(float(k) * px, 0.0), vec2(0.001), vec2(0.999)), float(i + 1)).rgb;
-            sum += c * w[abs(k)] / (1.0 + 0.10 * luma(c));
-        }
+    float depth = texture(depthtex0, uv).r;
+    vec3 c = texture(colortex0, uv).rgb;
+    outColor = vec4(c, 1.0);
+    if (depth < 0.56) return;
+    float focus = metres(centerDepthSmooth), z = metres(min(depth, 0.99999)), mine = abs(circle(z, focus));
+    float turn = ditherIGN(gl_FragCoord.xy) * 6.2831853;
+    vec3 sum = c; float ws = 1.0;
+    for (int i = 0; i < 56; i++) {
+        float a = float(i) * 2.39996323 + turn, q = sqrt((float(i) + 0.5) / 56.0);
+        float r = q * 0.016;
+        vec2 s = uv + vec2(cos(a), sin(a) * aspectRatio) * r;
+        float d = textureLod(depthtex0, s, 0.0).r, zs = metres(min(d, 0.99999));
+        float size = abs(circle(zs, focus));
+        if (zs > z) size = min(size, mine);                                      // a sharp edge stays clean of what is behind it
+        float w = smoothstep(r - 0.0012, r + 0.0004, size);
+        vec3 v = min(textureLod(colortex0, s, 0.0).rgb, vec3(30.0));
+        w *= 1.0 + 0.4 * luma(v);                                                // lamps turn into discs
+        sum += v * w; ws += w;
     }
-    outBloom = vec4(sum, 1.0);
-#ifdef AUTO_EXPOSURE
-    if (ivec2(gl_FragCoord.xy) == ivec2(0)) {
-        float total = 0.0, ws = 0.0;
-        for (int y = 0; y < 5; y++) for (int x = 0; x < 7; x++) {
-            vec2 s = (vec2(x, y) + 0.5) / vec2(7.0, 5.0), k = s - vec2(0.5, 0.45);
-            float w = exp(-dot(k, k) * 5.0);
-            total += log(clamp(luma(textureLod(colortex0, s, 6.0).rgb), 0.004, 12.0)) * w; ws += w;
-        }
-        float now = exp(total / ws), was = imageLoad(colorimg8, ivec2(1, 0)).r;
-        if (!(was > 0.0) || was > 100.0) was = now;
-        imageStore(colorimg8, ivec2(1, 0), vec4(mix(was, now, 1.0 - exp(-frameTime * (now > was ? 1.8 : 0.9)))));
-    }
-#endif
+    outColor = vec4(sum / ws, 1.0);
 }

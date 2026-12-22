@@ -60,12 +60,12 @@ float lampShadow(vec3 view, vec3 nView, vec3 dirView, float dither) {
     }
     return 1.0 - 0.80 * hit * (1.0 - smoothstep(24.0, 44.0, length(view)));
 }
-float shineSpec(vec3 n, vec3 v, vec3 l, float rough) {
+vec3 shineSpec(vec3 n, vec3 v, vec3 l, float rough, vec3 f0) {
     float a = rough * rough, a2 = a * a;
     vec3 h = normalize(l - v);
     float nh = sat(dot(n, h)), d = nh * nh * (a2 - 1.0) + 1.0;
-    float f = 0.04 + 0.96 * pow(1.0 - sat(dot(l, h)), 5.0);
-    return min(a2 / (PI * d * d) * f * 0.25 / max(0.25, sq(sat(dot(l, h)))), 6.0);
+    vec3 f = f0 + (1.0 - f0) * pow(1.0 - sat(dot(l, h)), 5.0);
+    return min(a2 / (PI * d * d) * f * 0.25 / max(0.25, sq(sat(dot(l, h)))), vec3(8.0));
 }
 float glitter(vec3 w, vec3 n, vec3 view, float dist) {
     // Fixed crystals on a two centimetre grid. Each one flashes from its own narrow angle.
@@ -108,7 +108,11 @@ void main() {
     float ndl = dot(n, L); vec3 sh = vec3(1.0);
     if (ndl > -0.25 || mat == M_LEAVES || mat == M_PLANT) sh = shadowSoft(player, n, max(ndl, 0.0), data.y, dither);
     float dist = length(player);
-    vec4 rel = texture(colortex12, uv);
+    vec4 rel = texelFetch(colortex12, ivec2(gl_FragCoord.xy), 0);
+    vec2 surf = unpackSurface(rel.w);
+    bool metal = surf.x > 0.95 && !hand && mat != M_ENTITY;
+    vec3 f0 = metal ? albedo : vec3(min(surf.x, 0.45));
+    if (!hand && mat != M_ENTITY) sh *= surf.y;
     vec3 rn = hand ? n : octDecode(rel.xy);
     float rndl = dot(rn, L), diffuse = sat(rndl) * smoothstep(-0.02, 0.10, ndl);
     if (mat == M_SNOW) diffuse = sat((rndl + 0.20) / 1.20) * 0.94;
@@ -130,10 +134,13 @@ void main() {
     light += vec3(0.0035, 0.0042, 0.0065) * (1.0 + 60.0 * nightVision);
 
     vec3 c = albedo * light * (1.0 - 0.88 * data.a);
+#if REFLECTIONS > 0
+    if (metal) c *= 0.14;                                                       // bare metal is almost all reflection
+#endif
     if (!hand && mat != M_LEAVES && mat != M_PLANT) {
-        float spec = shineSpec(rn, dir, L, rel.z);
+        vec3 spec = shineSpec(rn, dir, L, rel.z, f0);
         c += direct * sh * spec * step(0.0, ndl) * (mat == M_SNOW ? 0.4 : 1.0);
-        if (dot(lampDir, lampDir) > 0.5) c += lamps * shineSpec(rn, dir, lampDir, max(rel.z, 0.3)) * 0.8;
+        if (dot(lampDir, lampDir) > 0.5) c += lamps * shineSpec(rn, dir, lampDir, max(rel.z, 0.3), f0) * 0.8;
     }
     if (mat == M_SNOW && SNOW_GLITTER > 0.0) {
         vec3 g = vec3(1.0) * glitter(player + cameraPosition, n, dir, dist);

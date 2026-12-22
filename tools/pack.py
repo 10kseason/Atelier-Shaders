@@ -3,7 +3,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKS = {"standard": "LunaAtelier-Shader-1.0.zip", "ultra": "LunaAtelier-Shader-Ultra-1.0.zip"}
+PACKS = {"standard": "LunaAtelier-Shader-1.0.zip", "ultra": "LunaAtelier-Shader-Ultra-1.1.zip"}
 
 out = ROOT / "dist"
 out.mkdir(exist_ok=True)

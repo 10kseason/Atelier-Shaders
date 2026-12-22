@@ -33,7 +33,10 @@ void main() {
             if (level > 0u) k = id >= 10021 && id <= 10027 ? uint(id - 10020) : 0u;
             else if (kind == 2 || id == 10007) k = 1u;
             else if (id == 10005) k = 2u;
-            vec3 c = sat(textureLod(gtexture, mc_midTexCoord, 4.0).rgb * tint.rgb);
+            vec2 h = abs(uv - mc_midTexCoord) * 0.5;                                // four spots, so high resolution packs average well too
+            vec3 c = textureLod(gtexture, mc_midTexCoord + h, 4.0).rgb + textureLod(gtexture, mc_midTexCoord - h, 4.0).rgb
+                   + textureLod(gtexture, mc_midTexCoord + vec2(h.x, -h.y), 4.0).rgb + textureLod(gtexture, mc_midTexCoord + vec2(-h.x, h.y), 4.0).rgb;
+            c = sat(c * 0.25 * tint.rgb);
             uvec3 q = uvec3(c * 255.0 + 0.5);
             uint v = (level << 27) | (k << 24) | (q.r << 16) | (q.g << 8) | q.b;
             // A full cube only ever has corner vertices. Anything else marks the block as partial, and the mark wins.

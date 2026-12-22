@@ -2,6 +2,8 @@
 
 설산의 크리스마스 마을을 위해 만든 Minecraft Java용 Iris 셰이더팩입니다. 일반판과 광선 추적을 넣은 울트라, 두 가지가 있습니다.
 
+![비 오는 밤의 광장, 울트라 1.1과 SPBR 텍스처팩](docs/images/ultra-rain.jpg)
+
 ![얼음 호수의 저녁, 울트라](docs/images/ultra-ice.jpg)
 
 | 일반판 | 울트라 |
@@ -17,9 +19,14 @@
 | 간접광 | 게임의 밝기 값으로 계산 | 블록 격자에 광선을 쏘고 잡티 제거 |
 | 등불 | 따뜻한 한 가지 색 | 등불마다 다른 색, 벽에 막힘 |
 | 반사 | 하늘과 화면에 보이는 풍경 | 화면 밖 블록까지 |
+| 텍스처팩 | 그림만 | LabPBR 재질: 요철, 거칠기, 금속, 발광, 파인 틈 |
 | 그 밖 | 오로라, 네모 구름, 눈가루, 웅덩이, 온천 물빛 | 일반판 전체 + 번지는 그림자, 표면 요철, 온천 김, 밝기 적응, 아웃포커스 |
 
-실측 기록은 아직 하나입니다. RTX 4060 Ti, QHD, 울트라의 '맥스' 설정에서 40~50프레임이 나왔습니다. 다른 그래픽카드의 결과는 확인하지 않았습니다.
+실측 기록은 아직 하나입니다. RTX 4060 Ti, QHD, 울트라 1.0의 '맥스' 설정에서 40~50프레임이 나왔습니다. 1.1은 재질과 반사 계산이 늘어 이보다 느릴 수 있습니다. 다른 그래픽카드의 결과는 확인하지 않았습니다.
+
+### LabPBR 텍스처팩
+
+울트라 1.1은 [LabPBR](https://shaderlabs.org/wiki/LabPBR_Material_Standard) 텍스처팩의 재질 정보를 읽습니다. [SPBR](https://modrinth.com/resourcepack/spbr) 23.1로 확인했습니다. 재질 정보가 없는 블록은 그림의 명암으로 요철을 만듭니다. 몹과 손에 든 아이템의 재질은 아직 읽지 않습니다.
 
 ## 설치
 
@@ -40,6 +47,8 @@ Minecraft 26.4.1, Iris 1.12.5, Sodium 0.9.4에서 확인했습니다. 설정 메
 - `ultra/shaders/lib/voxel.glsl` · 블록 격자와 광선 이동
 - `ultra/shaders/shadowcomp.csh` · 등불 빛 퍼뜨리기
 - `ultra/shaders/deferred.fsh` · 간접광 추적과 누적, `deferred1`~`4`는 잡티 제거
+- `ultra/shaders/lib/solid_fsh.glsl` · LabPBR 재질과 파인 틈
+- `ultra/shaders/composite1.fsh`, `composite2.fsh` · 반사 추적과 잡티 제거
 - `block.properties` · 블록 종류와 등불 색 표. 새 가구나 등불을 추가하면 여기에 이름을 적습니다.
 
 `python tools/check.py`는 모든 프로그램을 세 가지 옵션 조합으로 컴파일해 봅니다. `glslangValidator`가 필요합니다. 실제 화면은 게임에서 확인하세요.

@@ -73,6 +73,10 @@ float ditherIGN(vec2 px) {
     return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
 }
 
+// Reflectance and the self shadow of deep textures share one 16 bit channel. 255 means bare metal.
+float packSurface(float f0, float sun) { return (floor(sat(f0) * 255.0 + 0.5) + 256.0 * floor(sat(sun) * 255.0 + 0.5)) / 65535.0; }
+vec2 unpackSurface(float v) { float k = floor(v * 65535.0 + 0.5); return vec2(mod(k, 256.0), floor(k / 256.0)) / 255.0; }
+
 vec2 octEncode(vec3 n) {
     n /= abs(n.x) + abs(n.y) + abs(n.z);
     vec2 e = n.y >= 0.0 ? n.xz : (1.0 - abs(n.zx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.z >= 0.0 ? 1.0 : -1.0);

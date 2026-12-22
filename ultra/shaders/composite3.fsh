@@ -1,35 +1,45 @@
 #version 430 compatibility
-// Camera lens for screenshots. Focus follows the middle of the picture.
+// Temporal antialiasing. History is limited to the colours around each pixel.
 #include "/lib/common.glsl"
-uniform sampler2D colortex0, depthtex0;
-uniform float centerDepthSmooth;
+uniform sampler2D colortex0, colortex3, depthtex0;
 in vec2 uv;
-/* RENDERTARGETS: 0 */
+/* RENDERTARGETS: 0,3 */
 layout(location = 0) out vec4 outColor;
-float metres(float d) { vec4 v = gbufferProjectionInverse * vec4(0.0, 0.0, d * 2.0 - 1.0, 1.0); return -v.z / v.w; }
-float circle(float z, float focus) {
-    float lens = float(DOF) * 0.0042;
-    return clamp((z - focus) / max(z, 0.1) * lens * 6.0 / max(sqrt(focus), 0.8), -0.016, 0.016);
-}
+layout(location = 1) out vec4 outHistory;
+vec3 squash(vec3 c) { return c / (1.0 + luma(c)); }
+vec3 unsquash(vec3 c) { return c / max(1.0 - luma(c), 0.002); }
 void main() {
-    float depth = texture(depthtex0, uv).r;
-    vec3 c = texture(colortex0, uv).rgb;
-    outColor = vec4(c, 1.0);
-    if (depth < 0.56) return;
-    float focus = metres(centerDepthSmooth), z = metres(min(depth, 0.99999)), mine = abs(circle(z, focus));
-    float turn = ditherIGN(gl_FragCoord.xy) * 6.2831853;
-    vec3 sum = c; float ws = 1.0;
-    for (int i = 0; i < 56; i++) {
-        float a = float(i) * 2.39996323 + turn, q = sqrt((float(i) + 0.5) / 56.0);
-        float r = q * 0.016;
-        vec2 s = uv + vec2(cos(a), sin(a) * aspectRatio) * r;
-        float d = textureLod(depthtex0, s, 0.0).r, zs = metres(min(d, 0.99999));
-        float size = abs(circle(zs, focus));
-        if (zs > z) size = min(size, mine);                                      // a sharp edge stays clean of what is behind it
-        float w = smoothstep(r - 0.0012, r + 0.0004, size);
-        vec3 v = min(textureLod(colortex0, s, 0.0).rgb, vec3(30.0));
-        w *= 1.0 + 0.4 * luma(v);                                                // lamps turn into discs
-        sum += v * w; ws += w;
+    vec3 now = texture(colortex0, uv).rgb;
+#ifdef TAA
+    ivec2 px = ivec2(gl_FragCoord.xy), top = ivec2(viewWidth, viewHeight) - 1;
+    vec3 c = squash(now), m1 = vec3(0.0), m2 = vec3(0.0), lo = vec3(9.0), hi = vec3(0.0);
+    float depth = 1.0; vec2 at = uv;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        ivec2 q = clamp(px + ivec2(x, y), ivec2(0), top);
+        vec3 s = squash(texelFetch(colortex0, q, 0).rgb);
+        m1 += s; m2 += s * s; lo = min(lo, s); hi = max(hi, s);
+        float d = texelFetch(depthtex0, q, 0).r;
+        if (d < depth) { depth = d; at = (vec2(q) + 0.5) / vec2(viewWidth, viewHeight); }
     }
-    outColor = vec4(sum / ws, 1.0);
+    m1 /= 9.0; vec3 dev = sqrt(max(m2 / 9.0 - m1 * m1, 0.0));
+    vec2 prev = uv;
+    if (depth > 0.56) {
+        vec4 v = gbufferProjectionInverse * vec4(at * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+        vec3 p = viewToPlayer(v.xyz / v.w);
+        if (depth < 1.0) p += cameraPosition - previousCameraPosition;
+        vec4 b = gbufferPreviousProjection * (gbufferPreviousModelView * vec4(p, 1.0));
+        prev = uv + (b.xy / b.w * 0.5 + 0.5) - at;
+    }
+    vec4 past = texture(colortex3, prev);
+    vec3 h = squash(max(past.rgb, 0.0));
+    h = clamp(h, max(lo, m1 - dev * 1.35), min(hi, m1 + dev * 1.35));
+    float keep = 0.90;
+    if (prev.x < 0.0 || prev.y < 0.0 || prev.x > 1.0 || prev.y > 1.0 || past.a < 0.5) keep = 0.0;
+    vec2 speed = abs(prev - uv) * vec2(viewWidth, viewHeight);
+    keep *= 1.0 - 0.25 * smoothstep(0.5, 12.0, length(speed));
+    now = unsquash(mix(c, h, keep));
+    if (any(isnan(now)) || any(isinf(now))) now = vec3(0.0);
+#endif
+    outColor = vec4(now, 1.0);
+    outHistory = vec4(now, 1.0);
 }

@@ -1,17 +1,19 @@
 #version 430 compatibility
-// Reflections on ice, water, glass and wet stone, followed by fog.
+// Traces reflections and keeps a running average on rough surfaces, where single rays are noisy.
 #include "/lib/common.glsl"
 #include "/lib/palette.glsl"
 #include "/lib/shadow.glsl"
 #include "/lib/voxel.glsl"
-uniform sampler2D colortex0, colortex1, colortex2, colortex4, colortex7, colortex12, depthtex0, depthtex1;
+uniform sampler2D colortex0, colortex1, colortex2, colortex7, colortex12, colortex14, depthtex0, depthtex1;
 #include "/lib/bounce.glsl"
 in vec2 uv;
 flat in vec3 sun, L, direct, ambient;
-/* RENDERTARGETS: 0 */
-layout(location = 0) out vec4 outColor;
+/* RENDERTARGETS: 14 */
+layout(location = 0) out vec4 outMirror;
 
 vec3 skyMirror(vec3 d) { return textureLod(colortex7, skyUv(vec3(d.x, abs(d.y), d.z)), 0.0).rgb; }
+
+bool roughKind(int m) { return m != M_WATER && m != M_GLASS && m != M_ONSEN && m != M_ICE && m != M_PUDDLE && m != M_ENTITY; }
 
 vec4 trace(vec3 view, vec3 r, float dither) {
     float stepLen = 0.18 + 0.012 * length(view), t = stepLen * (0.4 + dither);
@@ -41,72 +43,67 @@ vec4 trace(vec3 view, vec3 r, float dither) {
     return vec4(0.0);
 }
 void main() {
-    vec3 c = texture(colortex0, uv).rgb;
-    float depth = texture(depthtex0, uv).r;
-    vec3 view = screenToView(uv, depth), player = viewToPlayer(view);
-    float dist = length(player);
-    vec3 dir = normalize(viewDirToPlayer(view));
-    float dither = ditherIGN(gl_FragCoord.xy);
+    outMirror = vec4(0.0, 0.0, 0.0, -1.0);
 #if REFLECTIONS > 0
-    if (depth < 1.0 && depth > 0.56) {
-        vec4 nd = texture(colortex2, uv);
-        if (nd.z > 0.05) {
-            vec4 data = texture(colortex1, uv);
-            int mat = int(data.b * 255.0);
-            vec3 n = octDecode(nd.xy), w = player + cameraPosition;
-            if (mat == M_ICE && n.y > 0.5) {                                     // skate marks and frozen bubbles
-                vec2 g = vec2(cloudy(w.xz * vec2(1.1, 9.0)), cloudy(w.zx * vec2(1.3, 8.0) + 50.0)) - 0.5;
-                n = normalize(n + vec3(g.x, 0.0, g.y) * 0.030);
-            }
-            float facing = sat(-dot(dir, n));
-            float f0 = mat == M_METAL ? 0.45 : mat == M_ICE ? 0.13 : mat == M_PUDDLE ? 0.075 : 0.025;
-            float fres = f0 + (1.0 - f0) * pow(1.0 - facing, mat == M_ICE || mat == M_PUDDLE ? 3.6 : 5.0);
-            fres *= nd.z;
-            vec3 r = reflect(dir, n);
-            if (r.y < 0.0 && n.y > 0.5) r.y = -r.y;
-            float open = smoothstep(0.25, 0.95, data.y);
-            vec3 refl = skyMirror(r) * (r.y > -0.1 ? 1.0 : 0.35) * open;
-            float spec = pow(sat(dot(r, L)), 420.0) * step(0.5, data.y);
-  #if REFLECTIONS > 1
+    ivec2 px = ivec2(gl_FragCoord.xy);
+    float depth = texture(depthtex0, uv).r;
+    vec4 nd = texture(colortex2, uv);
+    if (depth >= 1.0 || depth <= 0.56 || nd.z <= 0.05) return;
+    vec3 view = screenToView(uv, depth), player = viewToPlayer(view);
+    vec3 dir = normalize(viewDirToPlayer(view));
+    float dist = length(player), dither = ditherIGN(gl_FragCoord.xy);
+    vec4 data = texture(colortex1, uv), rel = texelFetch(colortex12, px, 0);
+    int mat = int(data.b * 255.0);
+    vec3 n = octDecode(nd.xy), gn = n, w = player + cameraPosition;
+    float rough = 0.0;
+    if (mat == M_ICE && n.y > 0.5) {                                             // skate marks and frozen bubbles
+        vec2 g = vec2(cloudy(w.xz * vec2(1.1, 9.0)), cloudy(w.zx * vec2(1.3, 8.0) + 50.0)) - 0.5;
+        n = normalize(n + vec3(g.x, 0.0, g.y) * 0.030);
+    }
+    if (roughKind(mat)) {
+        rough = rel.z;
+        vec3 bn = octDecode(rel.xy), rnd = hash33(vec3(gl_FragCoord.xy, float(frameCounter % 256)));
+        float a = sq(rough), x = min(rnd.x, 0.90), phi = 6.2831853 * rnd.y;
+        float ct = sqrt((1.0 - x) / (1.0 + (a * a - 1.0) * x)), st = sqrt(max(1.0 - ct * ct, 0.0));
+        vec3 up = abs(bn.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), tx = normalize(cross(up, bn)), ty = cross(bn, tx);
+        n = normalize(bn * ct + (tx * cos(phi) + ty * sin(phi)) * st);
+        if (dot(reflect(dir, n), gn) < 0.02) n = gn;
+    }
+    vec3 r = reflect(dir, n);
+    if (r.y < 0.0 && gn.y > 0.5) r.y = -r.y;
+    float open = smoothstep(0.25, 0.95, data.y);
+    vec3 refl = skyMirror(r) * (r.y > -0.1 ? 1.0 : 0.35) * open;
+    float spec = pow(sat(dot(r, L)), 420.0) * step(0.5, data.y);
   #ifdef RT_REFLECT
-            vec3 grid = toGrid(player);
-            if (gridEdge(grid) > 0.0) {                                          // blocks the camera cannot see
-                vec3 o = grid + n * 0.03;
-                Hit h = walk(o, r, 96, 0.9);
-                if (h.solid) {
-                    vec3 seen = landed(h, o + r * h.t, L, direct, ambient, open) * h.tint;
-                    float fog = 1.0 - exp(-h.t * 0.006);
-                    refl = mix(refl, mix(seen, refl, fog), gridEdge(grid));
-                    spec = 0.0;
-                } else refl *= h.tint;
-            }
+    vec3 grid = toGrid(player);
+    if (gridEdge(grid) > 0.0) {                                                  // blocks the camera cannot see
+        vec3 o = grid + gn * 0.03;
+        Hit h = walk(o, r, 96, 0.9);
+        if (h.solid) {
+            vec3 seen = landed(h, o + r * h.t, L, direct, ambient, open) * h.tint;
+            refl = mix(refl, mix(seen, refl, 1.0 - exp(-h.t * 0.006)), gridEdge(grid));
+            spec = 0.0;
+        } else refl *= h.tint;
+    }
   #endif
-            vec4 hit = trace(view + mat3(gbufferModelView) * n * 0.03, mat3(gbufferModelView) * r, dither);
-            refl = mix(refl, hit.rgb, hit.a);
-            spec *= 1.0 - hit.a;
+  #if REFLECTIONS > 1
+    vec4 hit = trace(view + mat3(gbufferModelView) * gn * 0.03, mat3(gbufferModelView) * r, dither);
+    refl = mix(refl, hit.rgb, hit.a);
+    spec *= 1.0 - hit.a;
   #endif
-            vec3 tintF = mat == M_METAL ? sat(c / max(luma(c), 0.02)) * 0.8 + 0.2 : vec3(1.0);
-            c = mix(c, refl * tintF, fres) + direct * spec * 5.0 * nd.z * (mat == M_GLASS ? 0.5 : 1.0);
+    if (!roughKind(mat)) refl += direct * spec * 5.0 * (mat == M_GLASS ? 6.0 : 14.0);
+    refl = min(refl, vec3(rough > 0.08 ? 7.0 : 40.0));
+    if (rough > 0.08) {
+        vec3 before = player + cameraPosition - previousCameraPosition;
+        vec4 pc = gbufferPreviousProjection * (gbufferPreviousModelView * vec4(before, 1.0));
+        vec2 pu = pc.xy / pc.w * 0.5 + 0.5;
+        if (pu == clamp(pu, 0.0, 1.0)) {
+            vec4 past = texelFetch(colortex14, ivec2(pu * vec2(viewWidth, viewHeight)), 0);
+            float expect = length(before);
+            if (past.a > 0.0 && abs(past.a - expect) < 0.10 + expect * 0.03 && !any(isnan(past))) refl = mix(past.rgb, refl, mix(0.30, 0.06, sat(rough * 2.2)));
         }
     }
+    if (any(isnan(refl)) || any(isinf(refl))) refl = vec3(0.0);
+    outMirror = vec4(refl, dist);
 #endif
-    if (isEyeInWater == 1) {
-        vec3 deep = (ambient * 0.35 + direct * 0.10) * vec3(0.10, 0.55, 0.62) * (0.2 + 0.8 * float(eyeBrightnessSmooth.y) / 240.0);
-        c = mix(deep, c * vec3(0.55, 0.90, 0.95), exp(-dist * 0.075));
-    } else if (isEyeInWater == 2) c = mix(vec3(1.3, 0.28, 0.03), c, exp(-dist * 1.4));
-    else if (isEyeInWater == 3) c = mix(vec3(0.75, 0.86, 0.98) * (0.1 + luma(ambient)), c, exp(-dist * 1.2));
-    else {
-        vec3 hazeDir = normalize(vec3(dir.x, max(dir.y, 0.0) + 0.03, dir.z));
-        vec3 haze = realSky() ? textureLod(colortex7, skyUv(hazeDir), 0.0).rgb : toLinear(fogColor) * 0.8 + 0.002;
-        if (depth < 1.0) {
-            float air = realSky() ? 0.00075 + 0.0060 * rainStrength : 0.006;
-            float f = 1.0 - exp(-dist * air);
-            float border = smoothstep(0.72, 0.98, length(player.xz) / far);
-            c = mix(c, haze, max(f, border));
-        }
-        vec4 mist = texture(colortex4, uv);
-        c = c * mist.a + mist.rgb;
-    }
-    c *= 1.0 - 0.96 * smoothstep(1.0, 5.0, dist) * max(blindness, darknessFactor);
-    outColor = vec4(max(c, 0.0), 1.0);
 }
