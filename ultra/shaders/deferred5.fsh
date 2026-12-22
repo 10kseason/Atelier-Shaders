@@ -1,0 +1,149 @@
+#version 430 compatibility
+// Lights the solid world and paints the sky behind it.
+#include "/lib/common.glsl"
+#include "/lib/palette.glsl"
+#include "/lib/sky.glsl"
+#include "/lib/shadow.glsl"
+#include "/lib/voxel.glsl"
+#include "/lib/light.glsl"
+uniform sampler2D colortex0, colortex1, colortex2, colortex7, colortex10, colortex11, colortex12, depthtex0;
+in vec2 uv;
+flat in vec3 sun, L, direct, ambient;
+/* RENDERTARGETS: 0 */
+layout(location = 0) out vec4 outColor;
+
+float contactShade(vec3 view, vec3 nView, float dither) {
+#if AO_SAMPLES > 0
+    float dist = -view.z, occ = 0.0;
+    float r = 0.55 * (1.0 + dist * 0.02);
+    vec2 scale = vec2(gbufferProjection[0][0], gbufferProjection[1][1]) * 0.5 * r / max(dist, 0.3);
+    scale = min(scale, vec2(0.12, 0.12 * aspectRatio));
+    for (int i = 0; i < AO_SAMPLES; i++) {
+        float q = (float(i) + dither) / float(AO_SAMPLES), a = (float(i) + dither) * 2.39996323;
+        vec2 s = uv + vec2(cos(a), sin(a)) * scale * (0.12 + 0.88 * q);
+        vec3 p = screenToView(s, texture(depthtex0, s).r) - view;
+        float l2 = dot(p, p);
+        occ += sat(dot(p, nView) / sqrt(l2 + 1e-4) - 0.10) * sat(1.0 - l2 / (r * r * 2.2));
+    }
+    return 1.0 - sat(occ / float(AO_SAMPLES) * 1.75) * (1.0 - smoothstep(50.0, 90.0, dist));
+#else
+    return 1.0;
+#endif
+}
+// Bring the half size light back up without crossing edges.
+vec3 tracedLight(vec3 n, float dist) {
+    vec2 res = floor(vec2(viewWidth, viewHeight) * 0.5), f = uv * res - 0.5;
+    ivec2 b = ivec2(floor(f)); f = fract(f);
+    vec3 sum = vec3(0.0); float ws = 0.0;
+    for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) {
+        ivec2 q = clamp(b + ivec2(x, y), ivec2(0), ivec2(res) - 1);
+        vec4 m = texelFetch(colortex10, q, 0);
+        float w = (x == 0 ? 1.0 - f.x : f.x) * (y == 0 ? 1.0 - f.y : f.y) + 0.02;
+        w *= pow(sat(dot(n, octDecode(m.yz))), 8.0) * exp(-abs(m.x - dist) * 3.0 / (0.2 + dist * 0.04)) + 1e-4;
+        sum += texelFetch(colortex11, q, 0).rgb * w; ws += w;
+    }
+    return sum / ws;
+}
+// Short march through the depth buffer towards the lamps: table legs, eaves and garlands get their own shadow.
+float lampShadow(vec3 view, vec3 nView, vec3 dirView, float dither) {
+    float reach = 1.9, hit = 0.0, prev = 0.0;
+    vec3 o = view + nView * (0.02 + 0.0015 * length(view));
+    for (int i = 0; i < 14; i++) {
+        float t = reach * pow((float(i) + dither) / 14.0, 1.4) + 0.02;
+        vec3 p = o + dirView * t;
+        if (p.z > -0.06) break;
+        vec4 c = gbufferProjection * vec4(p, 1.0);
+        vec2 s = c.xy / c.w * 0.5 + 0.5;
+        if (s != clamp(s, 0.0, 1.0)) break;
+        float z = screenToView(s, textureLod(depthtex0, s, 0.0).r).z, gap = z - p.z;
+        if (gap > 0.02 && gap < 0.45 + 0.02 * length(view)) { hit = 1.0 - 0.55 * t / reach; break; }
+    }
+    return 1.0 - 0.80 * hit * (1.0 - smoothstep(24.0, 44.0, length(view)));
+}
+float shineSpec(vec3 n, vec3 v, vec3 l, float rough) {
+    float a = rough * rough, a2 = a * a;
+    vec3 h = normalize(l - v);
+    float nh = sat(dot(n, h)), d = nh * nh * (a2 - 1.0) + 1.0;
+    float f = 0.04 + 0.96 * pow(1.0 - sat(dot(l, h)), 5.0);
+    return min(a2 / (PI * d * d) * f * 0.25 / max(0.25, sq(sat(dot(l, h)))), 6.0);
+}
+float glitter(vec3 w, vec3 n, vec3 view, float dist) {
+    // Fixed crystals on a two centimetre grid. Each one flashes from its own narrow angle.
+    float scale = 22.0 / max(1.0, exp2(floor(log2(max(dist, 1.0) / 5.0))));
+    vec3 cell = floor(w * scale + n * 0.02);
+    vec3 r = hash33(cell);
+    vec3 facet = normalize(n * 0.7 + (r - 0.5) * 1.5);
+    float f = sat(dot(reflect(view, facet), L));
+    vec3 g = abs(fract(w * scale + n * 0.02) - 0.5);
+    float dotShape = step(max(g.x, max(g.y, g.z) * step(0.0, 1.0)), 0.5);
+    return smoothstep(0.985, 0.999, f) * step(0.72, fract(r.x * 37.3)) * dotShape * (1.0 - smoothstep(26.0, 60.0, dist));
+}
+void main() {
+    float depth = texture(depthtex0, uv).r;
+    float dither = ditherIGN(gl_FragCoord.xy);
+    vec3 view = screenToView(uv, depth);
+    vec3 dir = normalize(viewDirToPlayer(view));
+    if (depth >= 1.0) {
+        vec3 c = dir.y > 0.0 ? textureLod(colortex7, skyUv(dir), 0.0).rgb : skyGradient(dir, sun);
+        if (realSky()) {
+            c += celestialBodies(dir, sun);
+#if CLOUDS > 0
+            float dist;
+            vec4 cl = clouds(dir, sun, direct, ambient, dist);
+            c = c * (1.0 - cl.a) + cl.rgb;
+            c = mix(c, textureLod(colortex7, skyUv(normalize(vec3(dir.x, max(dir.y, 0.02), dir.z))), 0.0).rgb, cl.a * smoothstep(500.0, 2200.0, dist) * 0.6);
+#endif
+        }
+        outColor = vec4(c, 1.0);
+        return;
+    }
+    vec3 player = viewToPlayer(view);
+    vec4 data = texture(colortex1, uv), nd = texture(colortex2, uv);
+    vec3 albedo = texture(colortex0, uv).rgb, n = octDecode(nd.xy);
+    int mat = int(data.b * 255.0);
+    bool hand = depth < 0.56;
+
+    float ao = mix(1.0, nd.w, 0.85);
+    if (!hand) ao *= contactShade(view, mat3(gbufferModelView) * n, dither);
+    float ndl = dot(n, L); vec3 sh = vec3(1.0);
+    if (ndl > -0.25 || mat == M_LEAVES || mat == M_PLANT) sh = shadowSoft(player, n, max(ndl, 0.0), data.y, dither);
+    float dist = length(player);
+    vec4 rel = texture(colortex12, uv);
+    vec3 rn = hand ? n : octDecode(rel.xy);
+    float rndl = dot(rn, L), diffuse = sat(rndl) * smoothstep(-0.02, 0.10, ndl);
+    if (mat == M_SNOW) diffuse = sat((rndl + 0.20) / 1.20) * 0.94;
+    if (mat == M_LEAVES || mat == M_PLANT) diffuse = diffuse * 0.62 + 0.26 + 0.95 * pow(sat(dot(-dir, L)), 3.0) * step(0.0, 1.0);
+    vec3 traced = hand ? ambient * sq(data.y) * (0.66 + 0.34 * n.y) : tracedLight(n, dist);
+    traced *= 1.0 + 0.55 * dot(rn - n, vec3(0.0, 1.0, 0.0)) + 0.35 * dot(rn - n, L);
+    vec3 grid = toGrid(player), lampDir = lampSlope(grid + n * 0.6);
+    vec3 lamps = lampAt(player, n, data.x);
+    float turn = 1.0;
+    if (dot(lampDir, lampDir) > 0.5) turn = sat((0.55 + 0.45 * dot(rn, lampDir)) / max(0.55 + 0.45 * dot(n, lampDir), 0.3)) * (0.78 + 0.22 * dot(n, lampDir));
+    lamps *= mix(1.0, turn, gridEdge(grid));
+    if (!hand && dot(lampDir, lampDir) > 0.5 && luma(lamps) > 0.002) {
+        vec3 wob = normalize(lampDir + 0.35 * (hash33(vec3(gl_FragCoord.xy, float(frameCounter % 64))) - 0.5));
+        if (dot(wob, n) > 0.02) lamps *= lampShadow(view, mat3(gbufferModelView) * n, mat3(gbufferModelView) * wob, dither);
+    }
+    if (mat == M_LEAVES || mat == M_PLANT) traced *= 1.35;
+    vec3 light = traced * GI_I * ao + direct * diffuse * sh;
+    light += lamps * ao * mix(1.0, 0.42, dayAmount(sun.y) * sq(data.y));
+    light += vec3(0.0035, 0.0042, 0.0065) * (1.0 + 60.0 * nightVision);
+
+    vec3 c = albedo * light * (1.0 - 0.88 * data.a);
+    if (!hand && mat != M_LEAVES && mat != M_PLANT) {
+        float spec = shineSpec(rn, dir, L, rel.z);
+        c += direct * sh * spec * step(0.0, ndl) * (mat == M_SNOW ? 0.4 : 1.0);
+        if (dot(lampDir, lampDir) > 0.5) c += lamps * shineSpec(rn, dir, lampDir, max(rel.z, 0.3)) * 0.8;
+    }
+    if (mat == M_SNOW && SNOW_GLITTER > 0.0) {
+        vec3 g = vec3(1.0) * glitter(player + cameraPosition, n, dir, dist);
+        float night = nightAmount(sun.y);
+        c += g * SNOW_GLITTER * (direct * sh * (3.0 + 16.0 * night) + lamps * 0.9);
+        float graze = pow(1.0 - sat(-dot(dir, n)), 4.0);
+        c += (ambient * sq(data.y) * 0.22 + direct * sh * 0.05) * graze;
+    }
+    // Lamps, froglight and lit windows keep their own texture colour and only gain power.
+    vec3 hot = albedo * sqrt(albedo) * mix(vec3(1.0, 0.72, 0.42), vec3(1.0), sat(1.4 - LAMP_WARMTH * 0.8));
+    c += hot * data.a * (1.15 + 0.35 * (1.0 - dayAmount(sun.y))) * LAMP_I * flicker();
+    outColor = vec4(c, 1.0);
+}

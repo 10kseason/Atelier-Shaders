@@ -1,0 +1,60 @@
+// Luna's Atelier Shader — user options. Labels live in lang/.
+#define SHADOWS // Sun and moon shadows
+const int shadowMapResolution = 2048; // [1024 1536 2048 3072 4096]
+const float shadowDistance = 128.0; // [64.0 96.0 128.0 160.0 192.0 256.0]
+#define SHADOW_SAMPLES 6 // [3 6 10 16]
+#define AO_SAMPLES 6 // [0 4 6 10]
+#define REFLECTIONS 2 // [0 1 2]
+#define LIGHTSHAFTS 10 // [0 6 10 16]
+#define SHAFT_I 1.0 // [0.4 0.7 1.0 1.4 2.0]
+#define MIST_I 1.0 // [0.0 0.5 1.0 1.5 2.0]
+
+#define CLOUDS 2 // [0 1 2]
+#define AURORA_I 1.0 // [0.0 0.5 1.0 1.5 2.0]
+#define STARS_I 1.0 // [0.0 0.5 1.0 1.5]
+
+#define LAMP_I 1.0 // [0.6 0.8 1.0 1.25 1.5]
+#define LAMP_WARMTH 1.0 // [0.0 0.5 1.0 1.4]
+#define LAMP_FLICKER // Candle flicker
+#define HELD_LIGHT // Light from the held item
+#define NIGHT_I 1.0 // [0.6 0.8 1.0 1.3 1.7]
+
+#define SNOW_GLITTER 1.0 // [0.0 0.5 1.0 1.6]
+#define SNOW_DUST // Powder on paths while it snows
+#define PUDDLES // Puddles while it rains
+#define SWAY // Leaves, grass, garlands and chimes
+#define VILLAGE_TOUCH // Hot spring water and shrine-path mist of the atelier map
+
+#define BLOOM_I 1.0 // [0.0 0.5 1.0 1.5 2.0]
+#define LENS_FLARE 1.0 // [0.0 0.5 1.0 1.5]
+#define TAA // Temporal antialiasing
+#define SHARPEN 0.35 // [0.0 0.2 0.35 0.5 0.8]
+#define EXPOSURE 1.0 // [0.7 0.8 0.9 1.0 1.1 1.25 1.4]
+#define SATURATION 1.08 // [0.8 0.9 1.0 1.08 1.16 1.25]
+#define VIGNETTE // Soft dark corners
+
+const float sunPathRotation = -32.0;
+const float ambientOcclusionLevel = 1.0;
+const float wetnessHalflife = 90.0;
+const float drynessHalflife = 60.0;
+const float eyeBrightnessHalflife = 4.0;
+const int noiseTextureResolution = 256;
+
+#ifdef SHADOWS
+#endif
+#ifdef LAMP_FLICKER
+#endif
+#ifdef HELD_LIGHT
+#endif
+#ifdef SNOW_DUST
+#endif
+#ifdef PUDDLES
+#endif
+#ifdef SWAY
+#endif
+#ifdef VILLAGE_TOUCH
+#endif
+#ifdef TAA
+#endif
+#ifdef VIGNETTE
+#endif

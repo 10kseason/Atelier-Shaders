@@ -1,0 +1,3 @@
+* text=auto eol=lf
+README.ko.txt text eol=crlf
+*.jpg binary

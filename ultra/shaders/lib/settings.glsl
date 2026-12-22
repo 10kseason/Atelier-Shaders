@@ -1,0 +1,78 @@
+// Luna's Atelier Shader Ultra — user options. Labels live in lang/.
+#define SHADOWS // Sun and moon shadows
+const int shadowMapResolution = 4096; // [2048 3072 4096 6144 8192]
+const float shadowDistance = 160.0; // [128.0 160.0 192.0 256.0]
+const float voxelDistance = 128.0;
+#define SHADOW_SAMPLES 14 // [6 10 14 20 32]
+#define SUN_SIZE 1.0 // [0.0 0.5 1.0 1.6 2.5]
+#define AO_SAMPLES 8 // [0 4 8 12]
+
+#define VOXEL_XZ 192 // [128 192 256]
+#define GI_RAYS 2 // [1 2 3 4 6 8]
+#define GI_STEPS 40 // [24 40 64]
+#define GI_I 1.0 // [0.6 0.8 1.0 1.25 1.5]
+#define GI_HISTORY 40 // [16 28 40 64]
+#define RT_REFLECT // Trace reflections beyond the screen
+#define RELIEF 1.0 // [0.0 0.5 1.0 1.5 2.0]
+#define LAMP_MIST 1.0 // [0.0 0.5 1.0 1.5 2.0]
+#define AUTO_EXPOSURE // Eyes adapt to the scene
+#define DOF 0 // [0 1 2 3]
+
+#define REFLECTIONS 2 // [0 1 2]
+#define LIGHTSHAFTS 20 // [10 20 32]
+#define SHAFT_I 1.0 // [0.4 0.7 1.0 1.4 2.0]
+#define MIST_I 1.0 // [0.0 0.5 1.0 1.5 2.0]
+
+#define CLOUDS 2 // [0 1 2]
+#define AURORA_I 1.0 // [0.0 0.5 1.0 1.5 2.0]
+#define STARS_I 1.0 // [0.0 0.5 1.0 1.5]
+
+#define LAMP_I 1.0 // [0.6 0.8 1.0 1.25 1.5]
+#define LAMP_WARMTH 1.0 // [0.0 0.5 1.0 1.4]
+#define LAMP_FLICKER // Candle flicker
+#define HELD_LIGHT // Light from the held item
+#define NIGHT_I 1.0 // [0.6 0.8 1.0 1.3 1.7]
+
+#define SNOW_GLITTER 1.0 // [0.0 0.5 1.0 1.6]
+#define SNOW_DUST // Powder on paths while it snows
+#define PUDDLES // Puddles while it rains
+#define SWAY // Leaves, grass, garlands and chimes
+#define VILLAGE_TOUCH // Hot spring water and shrine-path mist of the atelier map
+
+#define BLOOM_I 1.0 // [0.0 0.5 1.0 1.5 2.0]
+#define LENS_FLARE 1.0 // [0.0 0.5 1.0 1.5]
+#define TAA // Temporal antialiasing
+#define SHARPEN 0.35 // [0.0 0.2 0.35 0.5 0.8]
+#define EXPOSURE 1.0 // [0.7 0.8 0.9 1.0 1.1 1.25 1.4]
+#define SATURATION 1.08 // [0.8 0.9 1.0 1.08 1.16 1.25]
+#define VIGNETTE // Soft dark corners
+
+const float sunPathRotation = -32.0;
+const float ambientOcclusionLevel = 1.0;
+const float wetnessHalflife = 90.0;
+const float drynessHalflife = 60.0;
+const float eyeBrightnessHalflife = 4.0;
+const int noiseTextureResolution = 256;
+
+#ifdef SHADOWS
+#endif
+#ifdef LAMP_FLICKER
+#endif
+#ifdef HELD_LIGHT
+#endif
+#ifdef SNOW_DUST
+#endif
+#ifdef PUDDLES
+#endif
+#ifdef SWAY
+#endif
+#ifdef VILLAGE_TOUCH
+#endif
+#ifdef TAA
+#endif
+#ifdef VIGNETTE
+#endif
+#ifdef RT_REFLECT
+#endif
+#ifdef AUTO_EXPOSURE
+#endif

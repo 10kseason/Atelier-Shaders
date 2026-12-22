@@ -1,0 +1,124 @@
+// Aurora, square clouds, stars and the square sun and moon.
+vec3 aurora(vec3 d, float dither) {
+    if (d.y < 0.02) return vec3(0.0);
+    const int N = 18;
+    vec3 sum = vec3(0.0);
+    float t = frameTimeCounter * 0.018;
+    float fade = smoothstep(0.02, 0.22, d.y) * (1.0 - 0.35 * smoothstep(0.6, 1.0, d.y));
+    for (int i = 0; i < N; i++) {
+        float k = (float(i) + dither) / float(N);
+        float h = 1.0 + k * 0.62;
+        vec2 p = d.xz / (d.y + 0.18) * h * 1.35;
+        p += 0.55 * (vec2(cloudy(p * 0.9 + t), cloudy(p * 0.9 - t + 37.0)) - 0.5);
+        float band = cloudy(p * vec2(0.55, 1.25) + vec2(t * 0.7, -t * 0.4) + 11.0);
+        float ribbon = pow(sat(1.0 - abs(band - 0.5) * 5.2), 2.6);
+        ribbon *= 0.22 + 1.05 * sq(cloudy(p * vec2(9.0, 3.0) + t * 5.0));
+        ribbon *= smoothstep(0.28, 0.66, cloudy(p * 0.32 + 71.0 - t * 0.5));
+        float body = smoothstep(0.0, 0.10, k) * exp(-k * 2.2);
+        vec3 c = mix(vec3(0.10, 1.0, 0.52), vec3(0.16, 0.52, 1.0), smoothstep(0.05, 0.42, k));
+        c = mix(c, vec3(0.78, 0.26, 0.92), smoothstep(0.32, 0.80, k));
+        sum += c * ribbon * body;
+    }
+    return sum * fade * (5.4 / float(N));
+}
+
+const float CLOUD_Y = 218.0, CLOUD_H = 7.0, CLOUD_CELL = 14.0;
+float cloudCell(vec2 c) {
+    float n = textureLod(noisetex, (c * 0.115 + 0.5) / 256.0 * 2.0, 0.0).g * 0.62
+            + textureLod(noisetex, (c * 0.31 + 90.5) / 256.0 * 2.0, 0.0).b * 0.38;
+    return n - mix(mix(0.60, 0.655, nightAmount(sunDirection().y)), 0.40, rainStrength);
+}
+// Walk the cells crossed inside a thin slab. rgb is lit colour, a is coverage, dist is the entry distance.
+vec4 clouds(vec3 d, vec3 sun, vec3 direct, vec3 ambient, out float dist) {
+    dist = 1e6;
+    float side = cameraPosition.y < CLOUD_Y ? 1.0 : -1.0;
+    if (cameraPosition.y > CLOUD_Y && cameraPosition.y < CLOUD_Y + CLOUD_H) side = 0.0;
+    if (d.y * side <= 0.012 && side != 0.0) return vec4(0.0);
+    float t0 = (CLOUD_Y - cameraPosition.y) / d.y, t1 = (CLOUD_Y + CLOUD_H - cameraPosition.y) / d.y;
+    float tIn = max(min(t0, t1), 0.0), tOut = min(max(t0, t1), tIn + 420.0);
+    if (tIn > 2600.0) return vec4(0.0);
+
+    vec2 drift = vec2(frameTimeCounter * 0.55 + float(worldDay % 64) * 311.0, 40.0);
+    vec2 o = cameraPosition.xz + drift, cell, sgn = vec2(d.x >= 0.0 ? 1.0 : -1.0, d.z >= 0.0 ? 1.0 : -1.0);
+    vec2 inv = 1.0 / max(abs(d.xz), vec2(1e-5));
+    vec2 p = o + d.xz * (tIn + 0.001);
+    cell = floor(p / CLOUD_CELL);
+    vec2 next = tIn + ((cell + max(sgn, 0.0)) * CLOUD_CELL - p) * sgn * inv;
+    vec2 stepT = CLOUD_CELL * inv;
+
+    float t = tIn, trans = 1.0;
+    vec3 sum = vec3(0.0);
+    float forward = pow(sat(dot(d, sun)), 6.0);
+    float face = 0.0;
+    for (int i = 0; i < CLOUDS * 13 + 2 && t < tOut && trans > 0.04; i++) {
+        float e = min(min(next.x, next.y), tOut);
+        float n = cloudCell(cell);
+        if (n > 0.0) {
+            if (dist > 1e5) dist = t;
+            float y = sat((cameraPosition.y + d.y * (0.5 * (t + e)) - CLOUD_Y) / CLOUD_H);
+            float open = step(cloudCell(cell + sign(sun.xz) * vec2(1.0, 0.0)), 0.0);
+            float lit = 0.34 + 0.40 * y + 0.26 * open + 0.10 * face;
+            float a = 1.0 - exp(-(e - t) * 0.17 * smoothstep(0.0, 0.05, n));
+            vec3 c = ambient * (0.50 + 0.36 * y) + direct * lit * (0.26 + 0.55 * forward);
+            sum += c * a * trans;
+            trans *= 1.0 - a;
+        }
+        t = e;
+        if (next.x < next.y) { cell.x += sgn.x; next.x += stepT.x; face = sgn.x * sun.x < 0.0 ? 1.0 : 0.0; }
+        else { cell.y += sgn.y; next.y += stepT.y; face = sgn.y * sun.z < 0.0 ? 1.0 : 0.0; }
+    }
+    float fade = 1.0 - smoothstep(900.0, 2500.0, tIn);
+    return vec4(sum, 1.0 - trans) * fade;
+}
+
+mat3 celestial(vec3 sun) {
+    float r = radians(sunPathRotation);
+    vec3 a = vec3(0.0, sin(r), cos(r)), b = vec3(0.0, -sin(r), cos(r));
+    vec3 axis = abs(dot(a, sun)) < abs(dot(b, sun)) ? a : b;
+    axis = normalize(axis - sun * dot(axis, sun));
+    return mat3(cross(axis, sun), axis, sun);
+}
+vec3 stars(vec3 q) {
+    vec3 a = abs(q);
+    float m = max(a.x, max(a.y, a.z));
+    vec2 uv = m == a.x ? q.yz / q.x : m == a.y ? q.xz / q.y : q.xy / q.z;
+    float f = m == a.x ? 1.0 : m == a.y ? 2.0 : 3.0;
+    f += dot(q, vec3(1.0)) > 0.0 ? 0.0 : 5.0;
+    vec2 g = uv * 58.0, c = floor(g);
+    vec3 r = hash33(vec3(c, f * 17.0));
+    if (r.x < 0.90) return vec3(0.0);
+    vec2 l = abs(fract(g) - 0.25 - 0.5 * r.yz);
+    float size = mix(0.045, 0.115, sq(sq(fract(r.x * 91.7))));
+    float px = fwidth(g.x) * 0.75;
+    float s = 1.0 - smoothstep(size - px, size + px, max(l.x, l.y));
+    s *= min(1.0, size / max(px, 1e-4));
+    float tw = 0.72 + 0.28 * sin(frameTimeCounter * (1.0 + 2.5 * r.y) + r.z * 40.0);
+    vec3 tint = mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.84, 0.66), step(0.72, r.z));
+    return tint * s * tw * (0.30 + 1.2 * sq(fract(r.x * 57.3)));
+}
+vec3 celestialBodies(vec3 d, vec3 sun) {
+    vec3 c = vec3(0.0);
+    mat3 m = celestial(sun);
+    vec3 q = d * m; // coordinates along (tangent, axis, sun)
+    float clear = 1.0 - rainStrength;
+    float night = nightAmount(sun.y);
+    if (night > 0.0) c += stars(q) * night * clear * STARS_I * smoothstep(0.0, 0.18, d.y) * 0.9;
+    if (q.z > 0.0) {
+        vec2 u = abs(q.xy / q.z);
+        float e = max(u.x, u.y);
+        float disc = 1.0 - smoothstep(0.050, 0.0525, e);
+        vec3 col = mix(vec3(1.0, 0.42, 0.16) * 7.0, vec3(1.0, 0.88, 0.66) * 13.0, smoothstep(0.02, 0.35, sun.y));
+        c += col * disc * clear * smoothstep(-0.10, 0.0, sun.y);
+    } else {
+        vec2 u = q.xy / q.z;
+        if (max(abs(u.x), abs(u.y)) < 0.044) {
+            vec2 g = floor((u / 0.044 * 0.5 + 0.5) * 8.0);       // eight pixels across, like the game moon
+            float phase = float(moonPhase);
+            float lit = phase < 0.5 ? 1.0 : phase < 4.5 ? step(phase * 2.0, g.x + 0.5) : step(g.x + 0.5, (phase - 4.0) * 2.0);
+            if (abs(phase - 4.0) < 0.5) lit = 0.0;
+            float mark = 0.80 + 0.20 * hash12(g + 3.0);
+            c += vec3(0.70, 0.82, 1.0) * (1.5 * lit + 0.035) * mark * clear * smoothstep(0.02, 0.16, -sun.y);
+        }
+    }
+    return c;
+}
