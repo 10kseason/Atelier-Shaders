@@ -16,6 +16,7 @@ const float voxelDistance = 128.0;
 #define PBR // Read normal and specular maps from the resource pack
 #define PARALLAX 1 // [0 1 2]
 #define PARALLAX_DEPTH 1.0 // [0.5 1.0 1.5 2.0 3.0]
+#define VARIETY 1.0 // [0.0 0.5 1.0 1.6]
 #define RELIEF 1.0 // [0.0 0.5 1.0 1.5 2.0]
 #define LAMP_MIST 1.0 // [0.0 0.5 1.0 1.5 2.0]
 #define AUTO_EXPOSURE // Eyes adapt to the scene
@@ -30,6 +31,7 @@ const float voxelDistance = 128.0;
 #define AURORA_I 1.0 // [0.0 0.5 1.0 1.5 2.0]
 #define STARS_I 1.0 // [0.0 0.5 1.0 1.5]
 
+#define CLOUD_SHADOWS // Cloud shadows drift over the land
 #define METEORS 1 // [0 1 2 3]
 #define MILKY_WAY 1.0 // [0.0 0.5 1.0 1.6]
 
@@ -42,6 +44,7 @@ const float voxelDistance = 128.0;
 #define SNOW_GLITTER 1.0 // [0.0 0.5 1.0 1.6]
 #define SNOW_DUST // Powder on paths while it snows
 #define PUDDLES // Puddles while it rains
+#define WET_WALLS // Rain runs down walls
 #define RAIN_RINGS // Rings on puddles and water
 #define WINDOW_FX // Drops and frost on windows
 #define SNOWFALL 2 // [0 1 2]
@@ -91,6 +94,10 @@ const int noiseTextureResolution = 256;
 #ifdef PBR
 #endif
 #ifdef AUTO_EXPOSURE
+#endif
+#ifdef CLOUD_SHADOWS
+#endif
+#ifdef WET_WALLS
 #endif
 #ifdef RAIN_RINGS
 #endif

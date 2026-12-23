@@ -133,6 +133,7 @@ void main() {
     if (!hand) ao *= contactShade(view, mat3(gbufferModelView) * n, dither);
     float ndl = dot(n, L); vec3 sh = vec3(1.0);
     if (ndl > -0.25 || mat == M_LEAVES || mat == M_PLANT) sh = shadowSoft(player, n, max(ndl, 0.0), data.y, dither);
+    if (!hand) sh *= cloudShade(player + cameraPosition, L, dither, 4);
     float dist = length(player);
     vec4 rel = texelFetch(colortex12, ivec2(gl_FragCoord.xy), 0);
     vec2 surf = unpackSurface(rel.w);

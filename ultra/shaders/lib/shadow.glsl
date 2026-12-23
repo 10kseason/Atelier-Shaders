@@ -21,7 +21,8 @@ float shadowEdge(vec3 player) { return smoothstep(shadowDistance * 0.80, shadowD
 vec3 shadowTint(vec3 clip) {
 #ifdef SHADOWS
     vec3 s = shadowUv(clip);
-    if (textureLod(shadowtex0, s.xy, 0.0).r + 0.00005 < s.z) {
+    // Only glass tints. A solid block in front must not lend its colour to the soft edge of its shadow.
+    if (textureLod(shadowtex0, s.xy, 0.0).r + 0.00005 < s.z && textureLod(shadowtex1, s.xy, 0.0).r + 0.00005 >= s.z) {
         vec4 c = textureLod(shadowcolor0, s.xy, 0.0);
         vec3 g = toLinear(c.rgb);
         return mix(vec3(0.94), g / max(max(g.r, max(g.g, g.b)), 0.05), sat(c.a * 1.5));

@@ -71,6 +71,22 @@ vec4 clouds(vec3 d, vec3 sun, vec3 direct, vec3 ambient, out float dist) {
     return vec4(sum, 1.0 - trans) * fade;
 }
 
+// How much sun or moon light gets past the clouds to a point in the world.
+float cloudShade(vec3 w, vec3 l, float dither, int taps) {
+#if CLOUDS > 0 && defined CLOUD_SHADOWS
+    float amount = (1.0 - rainStrength) * smoothstep(0.08, 0.24, l.y);
+    if (amount <= 0.0 || w.y > CLOUD_Y - 5.0 || !realSky()) return 1.0;
+    vec2 p = w.xz + l.xz / l.y * (CLOUD_Y + 5.0 - w.y) + vec2(frameTimeCounter * 0.55 + float(worldDay % 64) * 311.0, 40.0);
+    float s = 0.0;
+    for (int i = 0; i < taps; i++) {
+        float a = (float(i) + dither) * 2.39996323, r = 6.5 * sqrt((float(i) + dither) / float(taps));
+        s += smoothstep(0.0, 0.07, cloudCell(floor((p + vec2(cos(a), sin(a)) * r) / CLOUD_CELL)));
+    }
+    return 1.0 - 0.78 * amount * s / float(taps);
+#else
+    return 1.0;
+#endif
+}
 #if CLOUDS == 3
 // Thick clouds. Every cell is a column with its own floor and roof, in steps, like stacked blocks.
 vec2 cloudColumn(vec2 c) {

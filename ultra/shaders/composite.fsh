@@ -2,6 +2,7 @@
 // Half size: valley mist and light shafts. rgb is added light, a is what still shows through.
 #include "/lib/common.glsl"
 #include "/lib/palette.glsl"
+#include "/lib/sky.glsl"
 #include "/lib/shadow.glsl"
 #include "/lib/voxel.glsl"
 uniform sampler2D depthtex0, colortex7;
@@ -62,6 +63,7 @@ void main() {
     float indoors = smoothstep(0.0, 0.6, float(eyeBrightnessSmooth.y) / 240.0);
     vec3 sum = vec3(0.0), sky = mix(ambient, textureLod(colortex7, skyUv(normalize(vec3(dir.x, abs(dir.y) * 0.5 + 0.06, dir.z))), 0.0).rgb, 0.65);
     vec3 beam = direct * phase * SHAFT_I * (sun.y > 0.0 ? 1.0 : 1.5);
+    float shade = 1.0;
     for (int i = 0; i < N; i++) {
         float q = (float(i) + dither) / float(N), t = reach * pow(q, 1.6), dt = max(t - prev, 0.0);
         prev = t;
@@ -73,6 +75,8 @@ void main() {
 #else
         vec3 s = vec3(0.6);
 #endif
+        if (i % 2 == 0) shade = cloudShade(p + cameraPosition, L, 0.5, 1);
+        s *= shade;
         float open = mix(s.g * 0.6 + 0.4 * indoors, 1.0, smoothstep(8.0, 40.0, t));
         float a = 1.0 - exp(-d * dt);
         vec3 g = toGrid(p), lanterns = vec3(0.0);
