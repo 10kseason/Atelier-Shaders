@@ -26,9 +26,12 @@ const float voxelDistance = 128.0;
 #define SHAFT_I 1.0 // [0.4 0.7 1.0 1.4 2.0]
 #define MIST_I 1.0 // [0.0 0.5 1.0 1.5 2.0]
 
-#define CLOUDS 2 // [0 1 2]
+#define CLOUDS 3 // [0 1 2 3]
 #define AURORA_I 1.0 // [0.0 0.5 1.0 1.5 2.0]
 #define STARS_I 1.0 // [0.0 0.5 1.0 1.5]
+
+#define METEORS 1 // [0 1 2 3]
+#define MILKY_WAY 1.0 // [0.0 0.5 1.0 1.6]
 
 #define LAMP_I 1.0 // [0.6 0.8 1.0 1.25 1.5]
 #define LAMP_WARMTH 1.0 // [0.0 0.5 1.0 1.4]
@@ -39,6 +42,13 @@ const float voxelDistance = 128.0;
 #define SNOW_GLITTER 1.0 // [0.0 0.5 1.0 1.6]
 #define SNOW_DUST // Powder on paths while it snows
 #define PUDDLES // Puddles while it rains
+#define RAIN_RINGS // Rings on puddles and water
+#define WINDOW_FX // Drops and frost on windows
+#define SNOWFALL 2 // [0 1 2]
+#define SNOW_GUST 1.0 // [0.0 0.5 1.0 1.6]
+#define SNOW_CAPS // Snow piles up on edges and roofs
+#define CAUSTICS // Moving light under water
+#define GEAR_METAL // Armour and tools reflect like metal
 #define SWAY // Leaves, grass, garlands and chimes
 #define VILLAGE_TOUCH // Hot spring water and shrine-path mist of the atelier map
 
@@ -55,6 +65,7 @@ const float ambientOcclusionLevel = 1.0;
 const float wetnessHalflife = 90.0;
 const float drynessHalflife = 60.0;
 const float eyeBrightnessHalflife = 4.0;
+const float centerDepthHalflife = 0.15;
 const int noiseTextureResolution = 256;
 
 #ifdef SHADOWS
@@ -80,4 +91,14 @@ const int noiseTextureResolution = 256;
 #ifdef PBR
 #endif
 #ifdef AUTO_EXPOSURE
+#endif
+#ifdef RAIN_RINGS
+#endif
+#ifdef WINDOW_FX
+#endif
+#ifdef SNOW_CAPS
+#endif
+#ifdef CAUSTICS
+#endif
+#ifdef GEAR_METAL
 #endif

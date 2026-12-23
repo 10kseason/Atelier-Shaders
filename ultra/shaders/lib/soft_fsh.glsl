@@ -3,7 +3,11 @@
 #include "/lib/shadow.glsl"
 #include "/lib/voxel.glsl"
 #include "/lib/light.glsl"
+#include "/lib/moments.glsl"
 uniform sampler2D gtexture, depthtex1;
+#ifdef WATER
+uniform sampler2D colortex7;
+#endif
 uniform float alphaTestRef;
 uniform vec4 entityColor;
 #if defined WEATHER && !defined MC_OS_MAC
@@ -45,6 +49,12 @@ void main() {
             float e = 0.12, h = ripple(w.xz);
             vec2 g = vec2(ripple(w.xz + vec2(e, 0.0)) - h, ripple(w.xz + vec2(0.0, e)) - h) / e;
             wn = normalize(vec3(-g.x, 1.0 / (spring ? 0.09 : 0.14), -g.y));
+  #ifdef RAIN_RINGS
+            if (rainStrength > 0.05 && lm.y > 0.88 && length(player) < 40.0) {
+                vec2 q = rainRings(w.xz) * rainStrength * (1.0 - texelFetch(colortex7, ivec2(0), 0).a) * (1.0 - smoothstep(20.0, 40.0, length(player)));
+                wn = normalize(wn + vec3(q.x, 0.0, q.y) * 0.16);
+            }
+  #endif
         }
         if (spring) {
             m = M_ONSEN;
@@ -63,9 +73,30 @@ void main() {
     } else if (mat == M_ICE) {
         c.a = max(c.a, 0.78); shine = 0.84;
     } else {
-        if (c.a < 0.004) discard;
         shine = 0.90;
         albedo = mix(albedo, vec3(luma(albedo)), 0.1);
+        float cover = 0.0;
+  #ifdef WINDOW_FX
+        float outdoors = smoothstep(0.25, 0.55, lm.y) * wetness;
+        if (outdoors > 0.01 && abs(n.y) < 0.3) {
+            float snowing = texelFetch(colortex7, ivec2(0), 0).a;
+            vec3 side = abs(n.x) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+            vec2 s = vec2(dot(w, side), w.y);
+            if (snowing < 0.95 && length(player) < 26.0) {
+                vec3 o = paneDrops(s) * outdoors * (1.0 - snowing) * smoothstep(26.0, 16.0, length(player));
+                wn = normalize(n + (side * o.x + vec3(0.0, o.y, 0.0)) * 0.55);
+                float rim = smoothstep(0.25, 0.9, o.y) * o.z + 0.6 * smoothstep(0.5, 1.0, -o.y) * o.z;
+                albedo = mix(albedo, vec3(0.85, 0.92, 1.0), sat(o.z) * (1.0 - c.a));
+                cover = 0.09 * o.z + 0.46 * rim;
+            }
+            float ice = paneFrost(s, outdoors * snowing) * snowing;
+            albedo = mix(albedo, vec3(0.72, 0.83, 0.94), ice);
+            cover = max(cover, ice * 0.62);
+            shine *= 1.0 - 0.75 * ice;
+        }
+  #endif
+        c.a = max(c.a, cover);
+        if (c.a < 0.004) discard;
     }
     vec3 sh = shadowSoft(player, n, max(dot(n, L), 0.0), lm.y, dither);
     vec3 lit = albedo * shadeSimple(n, player, lm, sh, 1.0, m == M_ONSEN ? M_SNOW : M_PLAIN, view, L, direct, ambient, sunH);
@@ -82,11 +113,15 @@ void main() {
     if (ivec2(gl_FragCoord.xy) % 4 == ivec2(0)) imageStore(colorimg8, ivec2(0), vec4(snow ? 1.0 : 0.0));
     #endif
     vec3 light = ambient * lm.y * 1.15 + direct * 0.5 * lm.y + lampAt(player, vec3(0.0), lm.x) * 0.75;
+  #if SNOWFALL > 0
+    if (snow) c.a *= smoothstep(2.0, 6.5, length(player));                       // the pass after this draws finer flakes up close
+  #endif
     outColor = snow ? vec4(vec3(0.95, 0.98, 1.0) * light * 1.12, c.a * 0.85)
                     : vec4(vec3(0.62, 0.74, 0.90) * light, c.a * 0.42);
   #else
     if (c.a < max(alphaTestRef * 0.5, 0.004)) discard;
     vec3 albedo = toLinear(c.rgb);
+    if (wetness > 0.1 && albedo.b > albedo.r * 1.7 && albedo.b > albedo.g * 1.15) { albedo = vec3(0.45, 0.55, 0.68); c.a *= 0.45; }   // splashes are clear water, not ink
     bool bright = lm.x > 0.985 && lm.y > 0.985;                                 // the mod draws sparks and glints full bright
     vec3 light;
     if (bright) light = vec3(2.6 + 1.4 * nightAmount(sunH));

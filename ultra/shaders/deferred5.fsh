@@ -3,10 +3,12 @@
 #include "/lib/common.glsl"
 #include "/lib/palette.glsl"
 #include "/lib/sky.glsl"
+#include "/lib/moments.glsl"
 #include "/lib/shadow.glsl"
 #include "/lib/voxel.glsl"
 #include "/lib/light.glsl"
 uniform sampler2D colortex0, colortex1, colortex2, colortex7, colortex10, colortex11, colortex12, depthtex0;
+#include "/lib/bounce.glsl"
 in vec2 uv;
 flat in vec3 sun, L, direct, ambient;
 /* RENDERTARGETS: 0 */
@@ -78,6 +80,26 @@ float glitter(vec3 w, vec3 n, vec3 view, float dist) {
     float dotShape = step(max(g.x, max(g.y, g.z) * step(0.0, 1.0)), 0.5);
     return smoothstep(0.985, 0.999, f) * step(0.72, fract(r.x * 37.3)) * dotShape * (1.0 - smoothstep(26.0, 60.0, dist));
 }
+#ifdef CAUSTICS
+// Depth below the nearest water surface overhead, or a negative number when dry.
+float waterAbove(vec3 g) {
+    ivec3 c = ivec3(floor(g));
+    for (int i = 0; i < 6; i++) {
+        ivec3 q = c + ivec3(0, i, 0);
+        if (any(lessThan(q, ivec3(0))) || any(greaterThanEqual(q, VOX))) return -1.0;
+        uint v = texelFetch(voxelTex, q, 0).r;
+        if (voxWater(v)) return float(q.y) + 0.88 - g.y;
+        if (v != 0u && !voxPartial(v)) return -1.0;
+    }
+    return -1.0;
+}
+float caustic(vec2 p) {
+    float t = frameTimeCounter * 0.55;
+    p += 0.35 * (vec2(cloudy(p * 1.1 + t), cloudy(p * 1.1 - t + 31.0)) - 0.5);
+    float a = 1.0 - abs(cloudy(p * 1.9 + vec2(t, -t * 0.7)) - 0.5) * 2.0, b = 1.0 - abs(cloudy(p * 2.3 - vec2(t * 0.8, -t) + 17.0) - 0.5) * 2.0;
+    return pow(a, 9.0) * 0.9 + pow(b, 9.0) * 0.9 + 2.2 * pow(a * b, 7.0);
+}
+#endif
 void main() {
     float depth = texture(depthtex0, uv).r;
     float dither = ditherIGN(gl_FragCoord.xy);
@@ -86,10 +108,14 @@ void main() {
     if (depth >= 1.0) {
         vec3 c = dir.y > 0.0 ? textureLod(colortex7, skyUv(dir), 0.0).rgb : skyGradient(dir, sun);
         if (realSky()) {
-            c += celestialBodies(dir, sun);
+            c += celestialBodies(dir, sun) + meteor(dir) * nightAmount(sun.y);
 #if CLOUDS > 0
             float dist;
+  #if CLOUDS == 3
+            vec4 cl = thickClouds(dir, sun, direct, ambient, dist);
+  #else
             vec4 cl = clouds(dir, sun, direct, ambient, dist);
+  #endif
             c = c * (1.0 - cl.a) + cl.rgb;
             c = mix(c, textureLod(colortex7, skyUv(normalize(vec3(dir.x, max(dir.y, 0.02), dir.z))), 0.0).rgb, cl.a * smoothstep(500.0, 2200.0, dist) * 0.6);
 #endif
@@ -110,10 +136,10 @@ void main() {
     float dist = length(player);
     vec4 rel = texelFetch(colortex12, ivec2(gl_FragCoord.xy), 0);
     vec2 surf = unpackSurface(rel.w);
-    bool metal = surf.x > 0.95 && !hand && mat != M_ENTITY;
+    bool gear = mat == M_GEAR, metal = surf.x > 0.95 && (gear || !hand && mat != M_ENTITY);
     vec3 f0 = metal ? albedo : vec3(min(surf.x, 0.45));
     if (!hand && mat != M_ENTITY) sh *= surf.y;
-    vec3 rn = hand ? n : octDecode(rel.xy);
+    vec3 rn = hand && !gear ? n : octDecode(rel.xy);
     float rndl = dot(rn, L), diffuse = sat(rndl) * smoothstep(-0.02, 0.10, ndl);
     if (mat == M_SNOW) diffuse = sat((rndl + 0.20) / 1.20) * 0.94;
     if (mat == M_LEAVES || mat == M_PLANT) diffuse = diffuse * 0.62 + 0.26 + 0.95 * pow(sat(dot(-dir, L)), 3.0) * step(0.0, 1.0);
@@ -129,15 +155,29 @@ void main() {
         if (dot(wob, n) > 0.02) lamps *= lampShadow(view, mat3(gbufferModelView) * n, mat3(gbufferModelView) * wob, dither);
     }
     if (mat == M_LEAVES || mat == M_PLANT) traced *= 1.35;
+#ifdef CAUSTICS
+    float deep = hand ? -1.0 : waterAbove(grid + n * 0.03);
+    if (deep > 0.0) {
+        float k = caustic(player.xz + fract(cameraPosition.xz / 256.0) * 256.0 + L.xz / max(L.y, 0.25) * deep) * smoothstep(0.0, 0.35, deep) * exp(-deep * 0.22);
+        sh *= 0.62 + 1.5 * k; lamps *= 0.8 + 0.9 * k; traced *= 0.85 + 0.6 * k;
+    }
+#endif
     vec3 light = traced * GI_I * ao + direct * diffuse * sh;
     light += lamps * ao * mix(1.0, 0.42, dayAmount(sun.y) * sq(data.y));
     light += vec3(0.0035, 0.0042, 0.0065) * (1.0 + 60.0 * nightVision);
 
     vec3 c = albedo * light * (1.0 - 0.88 * data.a);
 #if REFLECTIONS > 0
-    if (metal) c *= 0.14;                                                       // bare metal is almost all reflection
+    if (gear && hand) {                                                         // held tools: one mirror ray of their own
+        vec3 r = reflect(dir, normalize(rn + (hash33(vec3(gl_FragCoord.xy, float(frameCounter % 64))) - 0.5) * min(rel.z, 0.35) * 0.10)), o = toGrid(vec3(0.0, -0.1, 0.0));
+        Hit h = walk(o, r, 48, 0.9);
+        vec3 seen = h.solid ? landed(h, o + r * h.t, L, direct, ambient, sq(data.y)) : realSky() ? skySeen(r) * smoothstep(0.02, 0.5, data.y) + 0.5 * lamps : ambient;
+        seen = seen * h.tint + (traced + lamps) * 0.30;
+        vec3 f = f0 + (1.0 - f0) * pow(1.0 - sat(-dot(dir, rn)), 5.0) * (1.0 - rel.z);
+        c = c * (metal ? 0.30 : 1.0) + seen * f;
+    } else if (metal) c *= 0.14;                                                       // bare metal is almost all reflection
 #endif
-    if (!hand && mat != M_LEAVES && mat != M_PLANT) {
+    if ((!hand || gear) && mat != M_LEAVES && mat != M_PLANT) {
         vec3 spec = shineSpec(rn, dir, L, rel.z, f0);
         c += direct * sh * spec * step(0.0, ndl) * (mat == M_SNOW ? 0.4 : 1.0);
         if (dot(lampDir, lampDir) > 0.5) c += lamps * shineSpec(rn, dir, lampDir, max(rel.z, 0.3), f0) * 0.8;

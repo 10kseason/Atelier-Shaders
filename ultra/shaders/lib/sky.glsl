@@ -71,12 +71,90 @@ vec4 clouds(vec3 d, vec3 sun, vec3 direct, vec3 ambient, out float dist) {
     return vec4(sum, 1.0 - trans) * fade;
 }
 
+#if CLOUDS == 3
+// Thick clouds. Every cell is a column with its own floor and roof, in steps, like stacked blocks.
+vec2 cloudColumn(vec2 c) {
+    float n = cloudCell(c);
+    if (n <= 0.0) return vec2(0.0);
+    return vec2(CLOUD_Y - 2.0 * floor(sat(n * 7.0) * 2.99), CLOUD_Y + 4.0 + 4.0 * floor(sat(n * 5.5) * 6.99));
+}
+vec4 thickClouds(vec3 d, vec3 sun, vec3 direct, vec3 ambient, out float dist) {
+    dist = 1e6;
+    float lo = CLOUD_Y - 4.0, hi = CLOUD_Y + 28.0, dy = abs(d.y) < 1e-4 ? 1e-4 : d.y;
+    float t0 = (lo - cameraPosition.y) / dy, t1 = (hi - cameraPosition.y) / dy;
+    float tIn = max(min(t0, t1), 0.0), tOut = min(max(t0, t1), tIn + 900.0);
+    if (tOut <= tIn || tIn > 2600.0) return vec4(0.0);
+    vec2 o = cameraPosition.xz + vec2(frameTimeCounter * 0.55 + float(worldDay % 64) * 311.0, 40.0);
+    vec2 sgn = vec2(d.x >= 0.0 ? 1.0 : -1.0, d.z >= 0.0 ? 1.0 : -1.0), inv = 1.0 / max(abs(d.xz), vec2(1e-5));
+    vec2 p = o + d.xz * (tIn + 0.001), cell = floor(p / CLOUD_CELL), stepT = CLOUD_CELL * inv;
+    vec2 next = tIn + ((cell + max(sgn, 0.0)) * CLOUD_CELL - p) * sgn * inv;
+    vec3 l = sun.y > -0.05 ? sun : -sun; l.y = max(l.y, 0.12); l = normalize(l);
+    float t = tIn, trans = 1.0, mu = sat(dot(d, sun.y > -0.05 ? sun : -sun)), silver = 0.55 * pow(mu, 5.0) + 1.6 * pow(mu, 40.0);
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 52 && t < tOut && trans > 0.03; i++) {
+        float e = min(min(next.x, next.y), tOut);
+        vec2 col = cloudColumn(cell);
+        if (col.y > 0.0) {
+            float ya = (col.x - cameraPosition.y) / dy, yb = (col.y - cameraPosition.y) / dy;
+            float ta = max(t, min(ya, yb)), tb = min(e, max(ya, yb));
+            if (tb > ta) {
+                if (dist > 1e5) dist = ta;
+                float wide = tb - ta;
+                vec3 q = vec3(o.x, cameraPosition.y, o.y) + d * (ta + min(wide * 0.5, 3.0));
+                float body = 0.45 + 0.9 * cloudy(q.xz * 0.11 + q.y * 0.13), a = 1.0 - exp(-wide * 0.15 * body);
+                float tau = 0.0;
+                for (int j = 0; j < 4; j++) {                                    // how much cloud stands between here and the sun
+                    vec3 s = q + l * (4.0 + 8.0 * float(j));
+                    vec2 k = cloudColumn(floor(s.xz / CLOUD_CELL));
+                    tau += k.y > 0.0 ? sat((k.y - s.y) * 0.5 + 0.5) * sat((s.y - k.x) * 0.5 + 0.5) : 0.0;
+                }
+                float beam = exp(-tau * 0.85), soft = exp(-tau * 0.22), y = sat((q.y - lo) / 26.0);
+                vec3 c = ambient * (0.40 + 0.62 * y) + direct * (0.40 * beam + 0.17 * soft + silver * (0.25 * soft + 0.75 * beam) * exp(-wide * 0.05));
+                sum += c * a * trans;
+                trans *= 1.0 - a;
+            }
+        }
+        t = e;
+        if (next.x < next.y) { cell.x += sgn.x; next.x += stepT.x; } else { cell.y += sgn.y; next.y += stepT.y; }
+    }
+    float fade = 1.0 - smoothstep(900.0, 2500.0, tIn);
+    return vec4(sum, 1.0 - trans) * fade;
+}
+#endif
+
 mat3 celestial(vec3 sun) {
     float r = radians(sunPathRotation);
     vec3 a = vec3(0.0, sin(r), cos(r)), b = vec3(0.0, -sin(r), cos(r));
     vec3 axis = abs(dot(a, sun)) < abs(dot(b, sun)) ? a : b;
     axis = normalize(axis - sun * dot(axis, sun));
     return mat3(cross(axis, sun), axis, sun);
+}
+// Milky Way in the turning sky's own coordinates.
+const vec3 GALAXY = vec3(0.41, 0.74, 0.53);
+float galaxyBand(vec3 q) { return exp(-sq(dot(q, normalize(GALAXY))) * 13.0); }
+vec3 milkyWay(vec3 q) {
+    vec3 m = normalize(GALAXY), a = normalize(cross(m, vec3(0.0, 0.0, 1.0))), b = cross(m, a);
+    float across = dot(q, m), along = atan(dot(q, b), dot(q, a));
+    vec2 p = vec2(along, across) * 7.0;
+    p += 0.7 * (vec2(cloudy(p * 1.1), cloudy(p * 1.1 + 40.0)) - 0.5);
+    float puff = cloudy(p * 1.6) * 0.45 + cloudy(p * 3.7 + 7.0) * 0.32 + cloudy(p * 8.5 + 3.0) * 0.23;
+    float dark = cloudy(p * vec2(0.8, 1.7) + 21.0) * 0.5 + cloudy(p * vec2(2.1, 3.4) + 60.0) * 0.3 + cloudy(p * 7.0 + 11.0) * 0.2;
+    float lane = smoothstep(0.46, 0.66, dark) * exp(-sq(across + 0.02) * 110.0);            // dust down the middle
+    float bulge = exp(-sq(sin(along * 0.5 + 0.35)) * 5.0), core = exp(-sq(across) * mix(90.0, 38.0, bulge)) * (0.5 + 0.5 * bulge);
+    vec3 c = mix(vec3(0.52, 0.66, 1.0), vec3(1.0, 0.88, 0.80), core * 0.7);
+    return c * (galaxyBand(q) * 0.16 + core) * (0.25 + 0.95 * smoothstep(0.30, 0.70, puff)) * (1.0 - 0.80 * lane);
+}
+// Star dust that thickens towards the band.
+vec3 starDust(vec3 q) {
+    float band = exp(-sq(dot(q, normalize(GALAXY))) * 26.0);
+    if (band < 0.03) return vec3(0.0);
+    vec3 a = abs(q); float m = max(a.x, max(a.y, a.z));
+    vec2 uv = m == a.x ? q.yz / q.x : m == a.y ? q.xz / q.y : q.xy / q.z, g = uv * 150.0, c = floor(g);
+    vec3 r = hash33(vec3(c, (m == a.x ? 1.0 : m == a.y ? 2.0 : 3.0) * 23.0 + (dot(q, vec3(1.0)) > 0.0 ? 0.0 : 5.0)));
+    if (r.x > 0.34 * band) return vec3(0.0);
+    vec2 l = abs(fract(g) - 0.3 - 0.4 * r.yz);
+    float px = max(fwidth(g.x) * 0.75, 1e-4), size = 0.11;
+    return mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.86, 0.7), r.z) * (1.0 - smoothstep(size - px, size + px, max(l.x, l.y))) * min(1.0, size / px) * (0.10 + 0.45 * sq(sq(fract(r.y * 71.3))));
 }
 vec3 stars(vec3 q) {
     vec3 a = abs(q);
@@ -86,7 +164,7 @@ vec3 stars(vec3 q) {
     f += dot(q, vec3(1.0)) > 0.0 ? 0.0 : 5.0;
     vec2 g = uv * 58.0, c = floor(g);
     vec3 r = hash33(vec3(c, f * 17.0));
-    if (r.x < 0.90) return vec3(0.0);
+    if (r.x < 0.90 - 0.13 * galaxyBand(q) * min(MILKY_WAY, 1.0)) return vec3(0.0);
     vec2 l = abs(fract(g) - 0.25 - 0.5 * r.yz);
     float size = mix(0.045, 0.115, sq(sq(fract(r.x * 91.7))));
     float px = fwidth(g.x) * 0.75;
@@ -103,6 +181,7 @@ vec3 celestialBodies(vec3 d, vec3 sun) {
     float clear = 1.0 - rainStrength;
     float night = nightAmount(sun.y);
     if (night > 0.0) c += stars(q) * night * clear * STARS_I * smoothstep(0.0, 0.18, d.y) * 0.9;
+    if (night > 0.0 && MILKY_WAY > 0.0) c += starDust(q) * night * clear * MILKY_WAY * smoothstep(0.05, 0.3, d.y);
     if (q.z > 0.0) {
         vec2 u = abs(q.xy / q.z);
         float e = max(u.x, u.y);

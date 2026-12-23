@@ -1,9 +1,17 @@
 #include "/lib/common.glsl"
+#include "/lib/moments.glsl"
 uniform sampler2D gtexture;
 uniform sampler2D colortex7;
 uniform float alphaTestRef;
 uniform vec4 entityColor;
 uniform int blockEntityId, entityId;
+#if defined GEAR_METAL && !defined TERRAIN && !defined UNTEXTURED
+uniform int currentRenderedItemId;
+uniform sampler2D normals, specular;
+#endif
+#if defined TERRAIN && defined SNOW_CAPS
+#include "/lib/voxel.glsl"
+#endif
 in vec2 uv, lm;
 in vec4 tint;
 in vec3 normal, player;
@@ -171,6 +179,18 @@ void main() {
         if (dust > 0.5) m = M_SNOW;
     }
   #endif
+  #ifdef SNOW_CAPS
+    if (wetness * snowing > 0.01 && abs(n.y) < 0.3 && open > 0.0 && m != M_SNOW && m != M_ICE && m != M_PLANT && m != M_HANGING && glow == 0.0 && metres < 72.0) {
+        float drop = 1.0 - fract(w.y - 0.001);
+        ivec3 cell = ivec3(floor(toGrid(player - n * 0.02))) + ivec3(0, 1, 0);
+        if (drop < 0.36 && all(greaterThanEqual(cell, ivec3(0))) && all(lessThan(cell, VOX)) && texelFetch(voxelTex, cell, 0).r == 0u) {
+            float g = floor((abs(n.x) > 0.5 ? w.z : w.x) * 16.0);                // a ragged white lip along the top edge
+            float lip = 1.2 + 3.2 * cloudy(vec2(g * 0.21, floor(w.y) * 7.3 + dot(floor(w.xz - n.xz * 0.02) * abs(n.xz), vec2(3.1)))) + 1.3 * hash12(vec2(g, floor(w.y)));
+            if (voxPartial(texelFetch(voxelTex, cell - ivec3(0, 1, 0), 0).r)) lip *= 0.36;   // thin things only carry a dusting
+            if (drop * 16.0 < lip * wetness * snowing * open) { albedo = vec3(0.80, 0.86, 0.95) * (0.93 + 0.07 * hash12(vec2(g, floor(w.y * 16.0)))); m = M_SNOW; shine = 0.0; }
+        }
+    }
+  #endif
 #endif
     vec3 rn = n; float rough = 0.75, f0 = 0.04, sunk = 1.0;
 #ifdef TERRAIN
@@ -199,9 +219,36 @@ void main() {
         rough = mix(rough, 0.22, sat(shine * 1.2) * float(m == M_PUDDLE || m == M_ICE));
     }
 #endif
+#if defined GEAR_METAL && !defined TERRAIN && !defined UNTEXTURED
+    vec4 sm = texture(specular, uv);
+    float top = max(c.r, max(c.g, c.b)), dull = (top - min(c.r, min(c.g, c.b))) / max(top, 0.01);
+    int item = currentRenderedItemId;
+    if (sm.g > 0.02 || sm.r > 0.2) {                                             // the resource pack knows best
+        f0 = sm.g > 0.9 ? 1.0 : clamp(sm.g, 0.02, 0.9); rough = max(1.0 - sm.r, 0.10); m = M_GEAR;
+        if (sm.a > 0.02 && sm.a < 0.998) emit = sm.a;
+    } else if (item == 10101 && dull < 0.24 && top > 0.22) { f0 = 1.0; rough = 0.17; m = M_GEAR; }        // iron, chain
+    else if (item == 10102 && top > 0.42 && c.r > c.b * 1.35 && c.r > 0.5) { f0 = 1.0; rough = 0.14; m = M_GEAR; } // gold, copper
+    else if (item == 10103 && c.g > c.r * 1.12 && c.b > c.r * 1.05) { f0 = 0.20; rough = 0.10; m = M_GEAR; } // diamond
+    else if (item == 10104 && dull < 0.34) { f0 = 1.0; rough = 0.24; m = M_GEAR; }                          // netherite
+    if (m == M_GEAR) {
+        shine = f0 > 0.95 ? 1.0 : smoothstep(0.15, 0.75, 1.0 - rough);
+        vec2 gx = dFdx(uv), gy = dFdy(uv), k = texture(normals, uv).xy * (255.0 / 127.0) - 1.0;
+        float det = gx.x * gy.y - gy.x * gx.y;
+        if (abs(det) > 1e-14 && dot(k, k) > 0.0004 && dot(k, k) < 1.0) {
+            vec3 px = dFdx(player), py = dFdy(player);
+            rn = normalize(normalize((px * gy.y - py * gx.y) / det + 1e-9) * k.x + normalize((py * gx.x - px * gy.x) / det + 1e-9) * k.y + n * sqrt(1.0 - dot(k, k)));
+        }
+    }
+#endif
     outRelief = vec4(octEncode(rn), rough, packSurface(f0, sunk));
     outAlbedo = vec4(sqrt(albedo), 1.0);
     outColor = vec4(albedo, 1.0);
     outData = vec4(lm, (float(m) + 0.5) / 255.0, emit);
+#if defined TERRAIN && defined RAIN_RINGS
+    if (m == M_PUDDLE && rainStrength > 0.05 && length(player) < 36.0) {
+        vec2 g = rainRings(w.xz) * rainStrength * (1.0 - smoothstep(18.0, 36.0, length(player)));
+        n = normalize(n + vec3(g.x, 0.0, g.y) * 0.17);
+    }
+#endif
     outNormal = vec4(octEncode(n), shine, ao);
 }

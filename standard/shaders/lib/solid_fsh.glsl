@@ -1,4 +1,5 @@
 #include "/lib/common.glsl"
+#include "/lib/moments.glsl"
 uniform sampler2D gtexture;
 uniform sampler2D colortex7;
 uniform float alphaTestRef;
@@ -74,5 +75,11 @@ void main() {
 #endif
     outColor = vec4(albedo, 1.0);
     outData = vec4(lm, (float(m) + 0.5) / 255.0, emit);
+#if defined TERRAIN && defined RAIN_RINGS
+    if (m == M_PUDDLE && rainStrength > 0.05 && length(player) < 36.0) {
+        vec2 g = rainRings(w.xz) * rainStrength * (1.0 - smoothstep(18.0, 36.0, length(player)));
+        n = normalize(n + vec3(g.x, 0.0, g.y) * 0.17);
+    }
+#endif
     outNormal = vec4(octEncode(n), shine, ao);
 }

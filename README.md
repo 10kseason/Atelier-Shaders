@@ -2,6 +2,10 @@
 
 설산의 크리스마스 마을을 위해 만든 Minecraft Java용 Iris 셰이더팩입니다. 일반판과 광선 추적을 넣은 울트라, 두 가지가 있습니다.
 
+![눈 내리는 밤의 광장, 울트라 1.2](docs/images/ultra-snow.jpg)
+
+![석양과 입체 구름, 울트라 1.2](docs/images/ultra-clouds.jpg)
+
 ![비 오는 밤의 광장, 울트라 1.1과 SPBR 텍스처팩](docs/images/ultra-rain.jpg)
 
 ![얼음 호수의 저녁, 울트라](docs/images/ultra-ice.jpg)
@@ -10,6 +14,14 @@
 |---|---|
 | ![오로라가 뜬 마을](docs/images/standard-night.jpg) | ![산장 거실](docs/images/ultra-room.jpg) |
 | ![눈 내리는 광장](docs/images/standard-snow.jpg) | ![온천](docs/images/ultra-bath.jpg) |
+| ![은하수](docs/images/standard-milkyway.jpg) | ![온천 바닥의 물결 빛](docs/images/ultra-caustics.jpg) |
+
+## 1.2에서 달라진 것
+
+- **두 팩 모두:** 은하수와 별똥별, 웅덩이와 물의 빗방울 파문, 창문의 물방울과 성에, 가까이 떠다니는 눈송이와 바람에 쓸리는 눈가루
+- **울트라:** 속이 찬 입체 구름, 지붕과 울타리 모서리에 쌓이는 눈, 물속에 일렁이는 빛, 갑옷과 도구의 금속 광택, 더 빨라진 아웃포커스 초점
+
+새 효과는 설정에서 하나씩 끌 수 있습니다.
 
 ## 무엇을 고를까
 
@@ -20,13 +32,13 @@
 | 등불 | 따뜻한 한 가지 색 | 등불마다 다른 색, 벽에 막힘 |
 | 반사 | 하늘과 화면에 보이는 풍경 | 화면 밖 블록까지 |
 | 텍스처팩 | 그림만 | LabPBR 재질: 요철, 거칠기, 금속, 발광, 파인 틈 |
-| 그 밖 | 오로라, 네모 구름, 눈가루, 웅덩이, 온천 물빛 | 일반판 전체 + 번지는 그림자, 표면 요철, 온천 김, 밝기 적응, 아웃포커스 |
+| 그 밖 | 오로라, 은하수, 네모 구름, 눈송이, 웅덩이, 온천 물빛 | 일반판 전체 + 입체 구름, 쌓이는 눈, 번지는 그림자, 표면 요철, 온천 김, 밝기 적응, 아웃포커스 |
 
-실측 기록은 아직 하나입니다. RTX 4060 Ti, QHD, 울트라 1.0의 '맥스' 설정에서 40~50프레임이 나왔습니다. 1.1은 재질과 반사 계산이 늘어 이보다 느릴 수 있습니다. 다른 그래픽카드의 결과는 확인하지 않았습니다.
+실측 기록은 아직 하나입니다. RTX 4060 Ti, QHD, 울트라 1.0의 '맥스' 설정에서 40~50프레임이 나왔습니다. 장면에 따라 20~60프레임까지 달라집니다. 1.2의 새 효과를 켠 상태는 그래픽카드에서 아직 재지 않았습니다. 다른 그래픽카드의 결과는 확인하지 않았습니다.
 
 ### LabPBR 텍스처팩
 
-울트라 1.1은 [LabPBR](https://shaderlabs.org/wiki/LabPBR_Material_Standard) 텍스처팩의 재질 정보를 읽습니다. [SPBR](https://modrinth.com/resourcepack/spbr) 23.1로 확인했습니다. 재질 정보가 없는 블록은 그림의 명암으로 요철을 만듭니다. 몹과 손에 든 아이템의 재질은 아직 읽지 않습니다.
+울트라는 [LabPBR](https://shaderlabs.org/wiki/LabPBR_Material_Standard) 텍스처팩의 재질 정보를 읽습니다. [SPBR](https://modrinth.com/resourcepack/spbr) 23.1로 확인했습니다. 재질 정보가 없는 블록은 그림의 명암으로 요철을 만듭니다. 1.2부터 몹, 갑옷, 손에 든 아이템의 재질도 읽습니다. 텍스처팩이 없어도 철, 금, 구리, 다이아몬드, 네더라이트 장비에는 주변이 비칩니다.
 
 ## 설치
 
@@ -43,12 +55,15 @@ Minecraft 26.4.1, Iris 1.12.5, Sodium 0.9.4에서 확인했습니다. 설정 메
 
 - `shaders/lib/palette.glsl` · 시간대별 하늘과 빛의 색. 분위기를 바꾸려면 여기부터 봅니다.
 - `shaders/lib/sky.glsl` · 오로라, 네모 구름, 별, 해와 달
+- `shaders/lib/moments.glsl` · 별똥별, 빗방울 파문, 창문의 물방울과 성에
+- `shaders/lib/flakes.glsl` · 가까운 눈송이
 - `shaders/lib/light.glsl` · 등불과 표면 밝기
 - `ultra/shaders/lib/voxel.glsl` · 블록 격자와 광선 이동
 - `ultra/shaders/shadowcomp.csh` · 등불 빛 퍼뜨리기
 - `ultra/shaders/deferred.fsh` · 간접광 추적과 누적, `deferred1`~`4`는 잡티 제거
 - `ultra/shaders/lib/solid_fsh.glsl` · LabPBR 재질과 파인 틈
 - `ultra/shaders/composite1.fsh`, `composite2.fsh` · 반사 추적과 잡티 제거
+- `ultra/shaders/item.properties` · 금속으로 볼 갑옷과 도구 표
 - `block.properties` · 블록 종류와 등불 색 표. 새 가구나 등불을 추가하면 여기에 이름을 적습니다.
 
 `python tools/check.py`는 모든 프로그램을 세 가지 옵션 조합으로 컴파일해 봅니다. `glslangValidator`가 필요합니다. 실제 화면은 게임에서 확인하세요.

@@ -3,6 +3,7 @@
 #include "/lib/common.glsl"
 #include "/lib/palette.glsl"
 #include "/lib/sky.glsl"
+#include "/lib/moments.glsl"
 #include "/lib/shadow.glsl"
 #include "/lib/light.glsl"
 uniform sampler2D colortex0, colortex1, colortex2, colortex7, depthtex0;
@@ -48,7 +49,7 @@ void main() {
     if (depth >= 1.0) {
         vec3 c = dir.y > 0.0 ? textureLod(colortex7, skyUv(dir), 0.0).rgb : skyGradient(dir, sun);
         if (realSky()) {
-            c += celestialBodies(dir, sun);
+            c += celestialBodies(dir, sun) + meteor(dir) * nightAmount(sun.y);
 #if CLOUDS > 0
             float dist;
             vec4 cl = clouds(dir, sun, direct, ambient, dist);

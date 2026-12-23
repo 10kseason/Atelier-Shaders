@@ -10,6 +10,7 @@ float gridEdge(vec3 g) {
 }
 // Bits: 31 partial block, 30-27 light level, 26-24 kind, 23-0 colour.
 bool voxPartial(uint v) { return (v & 0x80000000u) != 0u; }
+bool voxWater(uint v) { return v == 0x83000000u; }
 uint voxLevel(uint v) { return (v >> 27) & 15u; }
 uint voxKind(uint v) { return (v >> 24) & 7u; }
 vec3 voxColor(uint v) { return toLinear(vec3((v >> 16) & 255u, (v >> 8) & 255u, v & 255u) / 255.0); }

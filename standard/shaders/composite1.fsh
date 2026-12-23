@@ -2,6 +2,8 @@
 // Reflections on ice, water, glass and wet stone, followed by fog.
 #include "/lib/common.glsl"
 #include "/lib/palette.glsl"
+#include "/lib/shadow.glsl"
+#include "/lib/flakes.glsl"
 uniform sampler2D colortex0, colortex1, colortex2, colortex4, colortex7, depthtex0, depthtex1;
 in vec2 uv;
 flat in vec3 sun, L, direct, ambient;
@@ -40,6 +42,16 @@ vec4 trace(vec3 view, vec3 r, float dither) {
 void main() {
     vec3 c = texture(colortex0, uv).rgb;
     float depth = texture(depthtex0, uv).r;
+#ifdef WINDOW_FX
+    if (wetness > 0.02 && depth < 1.0 && int(texture(colortex1, uv).b * 255.0) == M_GLASS) {      // drops bend the view behind the pane
+        vec3 g = octDecode(texture(colortex2, uv).xy), a = abs(g), face = a.x > a.y && a.x > a.z ? vec3(sign(g.x), 0.0, 0.0) : a.z > a.y ? vec3(0.0, 0.0, sign(g.z)) : g;
+        vec2 bend = (mat3(gbufferModelView) * (g - face * dot(g, face))).xy;
+        if (dot(bend, bend) > 0.0006) {
+            vec2 at = uv - bend * vec2(1.0, aspectRatio) * 0.16 / (1.0 + 0.35 * length(screenToView(uv, depth)));
+            if (at == clamp(at, 0.0, 1.0) && texture(depthtex0, at).r >= depth - 0.002) c = texture(colortex0, at).rgb;
+        }
+    }
+#endif
     vec3 view = screenToView(uv, depth), player = viewToPlayer(view);
     float dist = length(player);
     vec3 dir = normalize(viewDirToPlayer(view));
@@ -90,6 +102,7 @@ void main() {
         }
         vec4 mist = texture(colortex4, uv);
         c = c * mist.a + mist.rgb;
+        if (realSky()) c = flakes(c, dir, depth < 1.0 ? dist : 1e5, L, direct, ambient, texelFetch(colortex7, ivec2(0), 0).a * rainStrength);
     }
     c *= 1.0 - 0.96 * smoothstep(1.0, 5.0, dist) * max(blindness, darknessFactor);
     outColor = vec4(max(c, 0.0), 1.0);

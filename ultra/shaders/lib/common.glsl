@@ -38,6 +38,7 @@ bool realSky() {
 #define M_INDOOR 10
 #define M_PUDDLE 12
 #define M_ENTITY 20
+#define M_GEAR 22
 #define M_ONSEN 21
 
 vec3 toLinear(vec3 c) { return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }

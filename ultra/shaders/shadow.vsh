@@ -27,6 +27,7 @@ void main() {
         if (id == 10001) kind = 1;
         else if (renderStage == MC_RENDER_STAGE_TERRAIN_TRANSLUCENT) kind = 2;
         ivec3 cell = ivec3(floor(toGrid(player + at_midBlock.xyz / 64.0)));
+        if (kind == 1 && all(greaterThanEqual(cell, ivec3(0))) && all(lessThan(cell, VOX))) imageAtomicMax(voxelImg, cell, 0x83000000u); // water, never solid
         if (kind != 1 && all(greaterThanEqual(cell, ivec3(0))) && all(lessThan(cell, VOX))) {
             uint level = uint(clamp(at_midBlock.w, 0.0, 15.0) + 0.5);
             uint k = 0u;

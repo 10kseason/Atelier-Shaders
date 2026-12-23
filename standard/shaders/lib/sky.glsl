@@ -78,6 +78,33 @@ mat3 celestial(vec3 sun) {
     axis = normalize(axis - sun * dot(axis, sun));
     return mat3(cross(axis, sun), axis, sun);
 }
+// Milky Way in the turning sky's own coordinates.
+const vec3 GALAXY = vec3(0.41, 0.74, 0.53);
+float galaxyBand(vec3 q) { return exp(-sq(dot(q, normalize(GALAXY))) * 13.0); }
+vec3 milkyWay(vec3 q) {
+    vec3 m = normalize(GALAXY), a = normalize(cross(m, vec3(0.0, 0.0, 1.0))), b = cross(m, a);
+    float across = dot(q, m), along = atan(dot(q, b), dot(q, a));
+    vec2 p = vec2(along, across) * 7.0;
+    p += 0.7 * (vec2(cloudy(p * 1.1), cloudy(p * 1.1 + 40.0)) - 0.5);
+    float puff = cloudy(p * 1.6) * 0.45 + cloudy(p * 3.7 + 7.0) * 0.32 + cloudy(p * 8.5 + 3.0) * 0.23;
+    float dark = cloudy(p * vec2(0.8, 1.7) + 21.0) * 0.5 + cloudy(p * vec2(2.1, 3.4) + 60.0) * 0.3 + cloudy(p * 7.0 + 11.0) * 0.2;
+    float lane = smoothstep(0.46, 0.66, dark) * exp(-sq(across + 0.02) * 110.0);            // dust down the middle
+    float bulge = exp(-sq(sin(along * 0.5 + 0.35)) * 5.0), core = exp(-sq(across) * mix(90.0, 38.0, bulge)) * (0.5 + 0.5 * bulge);
+    vec3 c = mix(vec3(0.52, 0.66, 1.0), vec3(1.0, 0.88, 0.80), core * 0.7);
+    return c * (galaxyBand(q) * 0.16 + core) * (0.25 + 0.95 * smoothstep(0.30, 0.70, puff)) * (1.0 - 0.80 * lane);
+}
+// Star dust that thickens towards the band.
+vec3 starDust(vec3 q) {
+    float band = exp(-sq(dot(q, normalize(GALAXY))) * 26.0);
+    if (band < 0.03) return vec3(0.0);
+    vec3 a = abs(q); float m = max(a.x, max(a.y, a.z));
+    vec2 uv = m == a.x ? q.yz / q.x : m == a.y ? q.xz / q.y : q.xy / q.z, g = uv * 150.0, c = floor(g);
+    vec3 r = hash33(vec3(c, (m == a.x ? 1.0 : m == a.y ? 2.0 : 3.0) * 23.0 + (dot(q, vec3(1.0)) > 0.0 ? 0.0 : 5.0)));
+    if (r.x > 0.34 * band) return vec3(0.0);
+    vec2 l = abs(fract(g) - 0.3 - 0.4 * r.yz);
+    float px = max(fwidth(g.x) * 0.75, 1e-4), size = 0.11;
+    return mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.86, 0.7), r.z) * (1.0 - smoothstep(size - px, size + px, max(l.x, l.y))) * min(1.0, size / px) * (0.10 + 0.45 * sq(sq(fract(r.y * 71.3))));
+}
 vec3 stars(vec3 q) {
     vec3 a = abs(q);
     float m = max(a.x, max(a.y, a.z));
@@ -86,7 +113,7 @@ vec3 stars(vec3 q) {
     f += dot(q, vec3(1.0)) > 0.0 ? 0.0 : 5.0;
     vec2 g = uv * 58.0, c = floor(g);
     vec3 r = hash33(vec3(c, f * 17.0));
-    if (r.x < 0.90) return vec3(0.0);
+    if (r.x < 0.90 - 0.13 * galaxyBand(q) * min(MILKY_WAY, 1.0)) return vec3(0.0);
     vec2 l = abs(fract(g) - 0.25 - 0.5 * r.yz);
     float size = mix(0.045, 0.115, sq(sq(fract(r.x * 91.7))));
     float px = fwidth(g.x) * 0.75;
@@ -103,6 +130,7 @@ vec3 celestialBodies(vec3 d, vec3 sun) {
     float clear = 1.0 - rainStrength;
     float night = nightAmount(sun.y);
     if (night > 0.0) c += stars(q) * night * clear * STARS_I * smoothstep(0.0, 0.18, d.y) * 0.9;
+    if (night > 0.0 && MILKY_WAY > 0.0) c += starDust(q) * night * clear * MILKY_WAY * smoothstep(0.05, 0.3, d.y);
     if (q.z > 0.0) {
         vec2 u = abs(q.xy / q.z);
         float e = max(u.x, u.y);

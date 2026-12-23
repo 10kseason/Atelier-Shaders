@@ -32,6 +32,16 @@ float steam(vec3 w) {
     return 0.0;
 #endif
 }
+// Powder that the wind drags over the ground.
+float gust(vec3 w, float snowing) {
+    float h = w.y - 80.6;
+    if (snowing < 0.02 || SNOW_GUST <= 0.0 || h < -1.0 || h > 14.0) return 0.0;
+    float t = frameTimeCounter;
+    vec2 p = vec2(w.x * 0.16 - t * 0.85, w.z * 0.42 + 0.7 * sin(w.x * 0.07 - t * 0.4));
+    float n = cloudy(p) * 0.6 + cloudy(p * vec2(2.3, 2.1) - vec2(t * 0.5, h * 0.4)) * 0.4;
+    float swell = 0.35 + 0.65 * smoothstep(0.35, 0.7, cloudy(vec2(t * 0.11 - w.x * 0.012, w.z * 0.012)));
+    return smoothstep(0.46, 0.80, n) * exp(-max(h, 0.0) * 0.42) * swell * snowing * SNOW_GUST * 0.050;
+}
 void main() {
     float depth = texture(depthtex0, uv).r;
     vec3 player = viewToPlayer(screenToView(uv, depth));
@@ -40,6 +50,7 @@ void main() {
     outMist = vec4(0.0, 0.0, 0.0, 1.0);
     if (!realSky()) return;
     float reach = min(dist, 150.0);
+    float snowing = texelFetch(colortex7, ivec2(0), 0).a * rainStrength;
 #if LIGHTSHAFTS > 0
     const int N = LIGHTSHAFTS;
 #else
@@ -55,7 +66,7 @@ void main() {
         float q = (float(i) + dither) / float(N), t = reach * pow(q, 1.6), dt = max(t - prev, 0.0);
         prev = t;
         vec3 p = dir * t;
-        float wet = steam(p + cameraPosition), d = mistDensity(p + cameraPosition) + wet;
+        float wet = steam(p + cameraPosition), d = mistDensity(p + cameraPosition) + gust(p + cameraPosition, snowing) + wet;
 #if LIGHTSHAFTS > 0
         vec3 sc = shadowClip(p) - vec3(0.0, 0.0, 0.0002);
         vec3 s = mix(vec3(shadowTap(sc)) * shadowTint(sc), vec3(1.0), shadowEdge(p));
@@ -65,7 +76,7 @@ void main() {
         float open = mix(s.g * 0.6 + 0.4 * indoors, 1.0, smoothstep(8.0, 40.0, t));
         float a = 1.0 - exp(-d * dt);
         vec3 g = toGrid(p), lanterns = vec3(0.0);
-        if (gridEdge(g) > 0.0) lanterns = lampCurve(lampFetch(g)) * gridEdge(g) * 0.40 * LAMP_MIST;
+        if (gridEdge(g) > 0.0) lanterns = lampCurve(lampFetch(g)) * gridEdge(g) * 0.40 * LAMP_MIST * (1.0 + 2.2 * snowing);
         float thin = 1.0 - exp(-0.0011 * LAMP_MIST * dt * (0.4 + 0.6 * nightAmount(sun.y)));       // a trace of haze so lamps bloom in clear air
         sum += lanterns * thin * trans;
         sum += (beam * s + sky * open + lanterns) * a * trans;
