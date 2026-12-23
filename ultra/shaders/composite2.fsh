@@ -61,7 +61,7 @@ void main() {
         float f0 = solid && surf > 0.0 ? min(surf, 0.9) : mat == M_ICE ? 0.13 : mat == M_PUDDLE ? 0.075 : 0.025;
         float fres = f0 + (1.0 - f0) * sq(1.0 - rough) * pow(1.0 - facing, mat == M_ICE || mat == M_PUDDLE ? 3.6 : 5.0);
         vec3 alb = texelFetch(colortex13, px, 0).rgb; alb *= alb;
-        if (solid && surf > 0.95) c += refl * mix(alb, vec3(1.0), pow(1.0 - facing, 5.0) * (1.0 - rough)) * nd.z;
+        if (solid && surf > 0.95) c += refl * mix(metalTint(alb), vec3(1.0), pow(1.0 - facing, 5.0) * (1.0 - rough)) * nd.z;
         else c = mix(c, refl * (mat == M_METAL ? alb / max(luma(alb), 0.05) * 0.8 + 0.2 : vec3(1.0)), fres * nd.z);
     }
 #endif

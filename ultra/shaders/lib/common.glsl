@@ -78,6 +78,9 @@ float ditherIGN(vec2 px) {
 float packSurface(float f0, float sun) { return (floor(sat(f0) * 255.0 + 0.5) + 256.0 * floor(sat(sun) * 255.0 + 0.5)) / 65535.0; }
 vec2 unpackSurface(float v) { float k = floor(v * 65535.0 + 0.5); return vec2(mod(k, 256.0), floor(k / 256.0)) / 255.0; }
 
+// Painted metals are more saturated than real ones, which turns gold green under a blue sky.
+vec3 metalTint(vec3 a) { return mix(a, vec3(max(a.r, max(a.g, a.b))), 0.07); }
+
 vec2 octEncode(vec3 n) {
     n /= abs(n.x) + abs(n.y) + abs(n.z);
     vec2 e = n.y >= 0.0 ? n.xz : (1.0 - abs(n.zx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.z >= 0.0 ? 1.0 : -1.0);

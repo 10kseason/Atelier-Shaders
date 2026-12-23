@@ -137,7 +137,7 @@ void main() {
     vec4 rel = texelFetch(colortex12, ivec2(gl_FragCoord.xy), 0);
     vec2 surf = unpackSurface(rel.w);
     bool gear = mat == M_GEAR, metal = surf.x > 0.95 && (gear || !hand && mat != M_ENTITY);
-    vec3 f0 = metal ? albedo : vec3(min(surf.x, 0.45));
+    vec3 f0 = metal ? metalTint(albedo) : vec3(min(surf.x, 0.45));
     if (!hand && mat != M_ENTITY) sh *= surf.y;
     vec3 rn = hand && !gear ? n : octDecode(rel.xy);
     float rndl = dot(rn, L), diffuse = sat(rndl) * smoothstep(-0.02, 0.10, ndl);
