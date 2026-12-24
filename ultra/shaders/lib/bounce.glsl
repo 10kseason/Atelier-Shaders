@@ -4,6 +4,7 @@ vec3 landed(Hit h, vec3 g, vec3 L, vec3 direct, vec3 ambient, float skyOpen) {
     vec3 a = voxColor(h.v);
     float ndl = dot(h.n, L), sun = 0.0;
     if (ndl > 0.0 && luma(direct) > 0.001) sun = shadowTap(shadowClip(at) - vec3(0.0, 0.0, 0.0002));
+    if (sun > 0.0) sun *= cloudShade(at + cameraPosition, L, 0.5, 1);
     vec3 c = direct * max(ndl, 0.0) * sun;
     c += lampCurve(lampFetch(g + h.n * 0.55));
     c += ambient * skyOpen * (0.34 + 0.20 * h.n.y);

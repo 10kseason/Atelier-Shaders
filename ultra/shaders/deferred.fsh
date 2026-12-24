@@ -2,6 +2,7 @@
 // Ray traced sky and bounce light at half size, added to what earlier frames found.
 #include "/lib/common.glsl"
 #include "/lib/palette.glsl"
+#include "/lib/sky.glsl"
 #include "/lib/shadow.glsl"
 #include "/lib/voxel.glsl"
 #include "/lib/light.glsl"
@@ -44,7 +45,22 @@ void main() {
             vec3 d = around(n, r);
             Hit h = walk(o, d, GI_STEPS, r.x + r.y);
             vec3 c;
-            if (h.solid) c = landed(h, o + d * h.t, L, direct, ambient, open);
+            if (h.solid) {
+                vec3 hit = o + d * h.t;
+                c = landed(h, hit, L, direct, ambient, open);
+#if EXTRA_BOUNCE == 1
+                // One short cosine-weighted secondary path per pixel. History shares it across frames.
+                if (i == 0 && voxLevel(h.v) == 0u && gridEdge(hit) > 0.0) {
+                    vec2 seed = noisePair(GI_RAYS + 3);
+                    vec3 origin = hit + h.n * 0.025, ray = around(h.n, seed);
+                    Hit second = walk(origin, ray, 18, seed.y);
+                    if (second.solid) {
+                        vec3 incoming = landed(second, origin + ray * second.t, L, direct, ambient, open);
+                        c += voxColor(h.v) * second.tint * min(incoming, vec3(3.0)) * (0.36 * float(GI_RAYS));
+                    }
+                }
+#endif
+            }
             else c = realSky() ? skySeen(d) * boost * (h.open ? smoothstep(0.02, 0.35, lm.y) : open) : ambient;
             c *= h.tint;
             sum += c / (1.0 + 0.12 * luma(c));
@@ -59,7 +75,7 @@ void main() {
     vec2 pu = pc.xy / pc.w * 0.5 + 0.5;
     float expect = length(before), len = 0.0;
     vec3 past = vec3(0.0);
-    if (depth > 0.56 && pu == clamp(pu, 0.0, 1.0)) {
+    if (depth > 0.56 && pc.w > 0.0 && pu == clamp(pu, 0.0, 1.0)) {
         vec2 res = floor(vec2(viewWidth, viewHeight) * 0.5), f = pu * res - 0.5;
         ivec2 b = ivec2(floor(f)); f = fract(f);
         float ws = 0.0;
@@ -69,7 +85,7 @@ void main() {
             float w = (x == 0 ? 1.0 - f.x : f.x) * (y == 0 ? 1.0 - f.y : f.y);
             w *= step(abs(m.x - expect), 0.12 + expect * 0.035) * step(0.85, dot(octDecode(m.yz), n));
             vec4 v = texelFetch(colortex9, q, 0);
-            if (any(isnan(v))) w = 0.0;
+            if (any(isnan(v)) || any(isinf(v)) || any(isnan(m)) || any(isinf(m))) continue;
             past += v.rgb * w; len += v.a * w; ws += w;
         }
         if (ws > 0.02) { past /= ws; len /= ws; } else len = 0.0;

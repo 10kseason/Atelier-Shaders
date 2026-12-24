@@ -30,7 +30,19 @@ vec2 rainRings(vec2 p) {
         t -= k;
         vec2 o = q - c - (0.32 + 0.36 * vec2(hash12(c + k * 3.1), hash12(c.yx + k * 5.7)));
         float r = length(o), w = r - t * 0.31;
-        g += o / max(r, 1e-3) * sin(w * 48.0) * smoothstep(0.10, 0.0, abs(w)) * sq(1.0 - t);
+        // The bright crown collapses quickly, leaving a slower travelling ring.
+        float crown = (1.0 - smoothstep(0.025, 0.09, abs(r - 0.055))) * (1.0 - smoothstep(0.0, 0.14, t));
+        float spray = 0.0;
+        if (t < 0.24 && r < 0.22) {
+            // Three tiny glints race outward and fade around the impact point.
+            float angle = h * 6.283 + k * 2.4;
+            vec2 axis = vec2(cos(angle), sin(angle));
+            vec2 v = vec2(dot(o, axis), dot(o, vec2(-axis.y, axis.x)));
+            float radius = 0.04 + 0.64 * t;
+            float drop = min(length(v - vec2(radius, 0.0)), length(vec2(v.x, abs(v.y)) - vec2(-0.5, 0.866) * radius));
+            spray = (1.0 - smoothstep(0.005, 0.032, drop)) * (1.0 - smoothstep(0.04, 0.24, t));
+        }
+        g += o / max(r, 1e-3) * (sin(w * 48.0) * (1.0 - smoothstep(0.0, 0.10, abs(w))) * sq(1.0 - t) + 1.35 * crown + 1.8 * spray);
     }
     return g;
 }

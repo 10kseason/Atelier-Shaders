@@ -6,7 +6,9 @@
 #include "/lib/voxel.glsl"
 #include "/lib/light.glsl"
 #include "/lib/flakes.glsl"
-uniform sampler2D colortex0, colortex1, colortex2, colortex4, colortex7, colortex12, colortex13, colortex14, depthtex0;
+#include "/lib/motes.glsl"
+uniform sampler2D colortex0, colortex1, colortex2, colortex4, colortex7, colortex12, colortex13, colortex14, depthtex0, depthtex1;
+#include "/lib/local.glsl"
 in vec2 uv;
 flat in vec3 sun, L, direct, ambient;
 /* RENDERTARGETS: 0 */
@@ -16,10 +18,12 @@ vec3 cleanMirror(ivec2 px, float rough, vec3 bn, float dist, float dither) {
     vec4 c = texelFetch(colortex14, px, 0);
     if (rough <= 0.08) return max(c.rgb, 0.0);
     float reach = min(viewHeight * 0.020 * smoothstep(0.05, 0.6, rough) * (0.4 + 3.0 / (1.0 + dist * 0.35)), 22.0), ws = 1.0;
+    if (reach < 0.5) return max(c.rgb, 0.0);
+    int taps = reach < 2.0 ? 6 : (reach < 5.0 ? 12 : 20);
     vec3 sum = c.rgb / (1.0 + luma(c.rgb));
     ivec2 top = ivec2(viewWidth, viewHeight) - 1;
-    for (int i = 0; i < 20; i++) {
-        float a = (float(i) + dither) * 2.39996323, q = sqrt((float(i) + 0.6) / 20.0) * reach;
+    for (int i = 0; i < taps; i++) {
+        float a = (float(i) + dither) * 2.39996323, q = sqrt((float(i) + 0.6) / float(taps)) * reach;
         ivec2 s = clamp(px + ivec2(round(vec2(cos(a), sin(a)) * q)), ivec2(0), top);
         vec4 v = texelFetch(colortex14, s, 0);
         if (v.a <= 0.0) continue;
@@ -28,13 +32,36 @@ vec3 cleanMirror(ivec2 px, float rough, vec3 bn, float dist, float dither) {
         sum += v.rgb / (1.0 + luma(v.rgb)) * w; ws += w;                           // bright specks count less
     }
     sum /= ws;
-    return sum / max(1.0 - luma(sum), 0.05);
+    return mix(c.rgb, sum / max(1.0 - luma(sum), 0.025), smoothstep(0.5, 1.4, reach));
+}
+// Match the depth actually sampled at the centre of each half-size fog texel.
+vec4 resolveMist(vec2 st, float z) {
+#if EDGE_MIST == 1
+    ivec2 size = textureSize(colortex4, 0);
+    vec2 pixel = st * vec2(size) - 0.5, f = fract(pixel);
+    float ref = min(150.0, abs(screenToView(st, z).z)), weights = 0.0;
+    vec4 sum = vec4(0.0);
+    for (int j = 0; j < 4; ++j) {
+        ivec2 offset = ivec2(j & 1, j >> 1);
+        ivec2 q = clamp(ivec2(floor(pixel)) + offset, ivec2(0), size - 1);
+        vec2 sampleUV = (vec2(q) + 0.5) / vec2(size);
+        float other = min(150.0, abs(screenToView(sampleUV, textureLod(depthtex0, sampleUV, 0.0).r).z));
+        vec2 bilinear = mix(1.0 - f, f, vec2(offset));
+        float weight = bilinear.x * bilinear.y / (1.0 + sq((other - ref) / (0.24 + 0.055 * ref)));
+        sum += texelFetch(colortex4, q, 0) * weight;
+        weights += weight;
+    }
+    // A thin rail may have no matching tap. Do not paste distant fog over it.
+    return mix(vec4(0.0, 0.0, 0.0, 1.0), sum / max(weights, 1e-7), smoothstep(0.0001, 0.009, weights));
+#else
+    return textureLod(colortex4, st, 0.0);
+#endif
 }
 void main() {
     vec3 c = texture(colortex0, uv).rgb;
     float depth = texture(depthtex0, uv).r;
 #ifdef WINDOW_FX
-    if (wetness > 0.02 && depth < 1.0 && int(texture(colortex1, uv).b * 255.0) == M_GLASS) {      // drops bend the view behind the pane
+    if (wetness > 0.02 && depth < 1.0 && decodeMaterial(texelFetch(colortex1, ivec2(gl_FragCoord.xy), 0).b) == M_GLASS) {      // drops bend the view behind the pane
         vec3 g = octDecode(texture(colortex2, uv).xy), a = abs(g), face = a.x > a.y && a.x > a.z ? vec3(sign(g.x), 0.0, 0.0) : a.z > a.y ? vec3(0.0, 0.0, sign(g.z)) : g;
         vec2 bend = (mat3(gbufferModelView) * (g - face * dot(g, face))).xy;
         if (dot(bend, bend) > 0.0006) {
@@ -47,19 +74,40 @@ void main() {
     float dist = length(player);
     vec3 dir = normalize(viewDirToPlayer(view));
     float dither = ditherIGN(gl_FragCoord.xy);
+    if (WATER_BEND > 0.0 && isEyeInWater == 0 && depth < 1.0 && depth > 0.56) {
+        int medium = decodeMaterial(texelFetch(colortex1, ivec2(gl_FragCoord.xy), 0).b);
+        if (medium == M_WATER || medium == M_ONSEN) {
+            vec3 wave = octDecode(texture(colortex2, uv).xy);
+            float back = texture(depthtex1, uv).r;
+            float path = clamp(length(screenToView(uv, back)) - length(view), 0.0, 12.0);
+            if (wave.y > 0.5 && path > 0.01) {
+                // Use the wave perturbation only. Reject foreground objects and neighbouring banks.
+                vec3 delta = refract(dir, wave, 0.75) - refract(dir, vec3(0.0, 1.0, 0.0), 0.75);
+                vec3 displaced = view + mat3(gbufferModelView) * delta * min(path, 2.0) * WATER_BEND;
+                vec4 clip = gbufferProjection * vec4(displaced, 1.0);
+                vec2 st = 0.5 + 0.5 * (clip.xy / max(clip.w, 0.001) + jitterOffset());
+                if (all(greaterThan(st, vec2(0.001))) && all(lessThan(st, vec2(0.999))) &&
+                    decodeMaterial(texelFetch(colortex1, ivec2(st * vec2(viewWidth, viewHeight)), 0).b) == medium && textureLod(depthtex1, st, 0.0).r > depth) {
+                    float edge = smoothstep(0.0, 0.05, min(min(st.x, st.y), min(1.0 - st.x, 1.0 - st.y)));
+                    c = mix(c, textureLod(colortex0, st, 0.0).rgb, edge * exp(-path * 0.20));
+                }
+            }
+            if (medium == M_WATER) c *= exp(-vec3(0.145, 0.041, 0.018) * min(path, 5.0) * WATER_BEND);
+        }
+    }
 #if REFLECTIONS > 0
     vec4 nd = texture(colortex2, uv);
     if (depth < 1.0 && depth > 0.56 && nd.z > 0.05) {
         ivec2 px = ivec2(gl_FragCoord.xy);
         vec4 rel = texelFetch(colortex12, px, 0);
-        int mat = int(texture(colortex1, uv).b * 255.0);
-        bool solid = mat != M_WATER && mat != M_GLASS && mat != M_ONSEN && mat != M_ICE && mat != M_PUDDLE && mat != M_ENTITY;
+        int mat = decodeMaterial(texelFetch(colortex1, ivec2(gl_FragCoord.xy), 0).b);
+        bool solid = mat != M_WATER && mat != M_GLASS && mat != M_ONSEN && mat != M_ICE && mat != M_ENTITY;
         float surf = unpackSurface(rel.w).x, rough = solid ? rel.z : 0.0;
         vec3 n = solid ? octDecode(rel.xy) : octDecode(nd.xy);
         vec3 refl = cleanMirror(px, rough, n, dist, dither);
         float facing = sat(-dot(dir, n));
-        float f0 = solid && surf > 0.0 ? min(surf, 0.9) : mat == M_ICE ? 0.13 : mat == M_PUDDLE ? 0.075 : 0.025;
-        float fres = f0 + (1.0 - f0) * sq(1.0 - rough) * pow(1.0 - facing, mat == M_ICE || mat == M_PUDDLE ? 3.6 : 5.0);
+        float f0 = solid && surf > 0.0 ? min(surf, 0.9) : mat == M_ICE ? 0.13 : 0.025;
+        float fres = f0 + (1.0 - f0) * sq(1.0 - rough) * pow(1.0 - facing, mat == M_ICE ? 3.6 : 5.0);
         vec3 alb = texelFetch(colortex13, px, 0).rgb; alb *= alb;
         if (solid && surf > 0.95) c += refl * mix(metalTint(alb), vec3(1.0), pow(1.0 - facing, 5.0) * (1.0 - rough)) * nd.z;
         else c = mix(c, refl * (mat == M_METAL ? alb / max(luma(alb), 0.05) * 0.8 + 0.2 : vec3(1.0)), fres * nd.z);
@@ -79,9 +127,10 @@ void main() {
             float border = smoothstep(0.72, 0.98, length(player.xz) / far);
             c = mix(c, haze, max(f, border));
         }
-        vec4 mist = texture(colortex4, uv);
+        vec4 mist = resolveMist(uv, depth);
         c = c * mist.a + mist.rgb;
-        if (realSky()) c = flakes(c, dir, depth < 1.0 ? dist : 1e5, L, direct, ambient, texelFetch(colortex7, ivec2(0), 0).a * rainStrength);
+        if (realSky()) c += motes(dir, dist, sun.y, direct, ambient);
+        if (realSky()) c = flakes(c, dir, depth < 1.0 ? dist : 1e5, L, direct, ambient, texelFetch(colortex7, ivec2(0), 0).a * rainStrength * localWeather());
     }
     c *= 1.0 - 0.96 * smoothstep(1.0, 5.0, dist) * max(blindness, darknessFactor);
     outColor = vec4(max(c, 0.0), 1.0);

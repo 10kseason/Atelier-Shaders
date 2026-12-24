@@ -3,6 +3,7 @@
 #include "/lib/common.glsl"
 #include "/lib/palette.glsl"
 #include "/lib/sky.glsl"
+#include "/lib/horizon.glsl"
 #include "/lib/moments.glsl"
 #include "/lib/shadow.glsl"
 #include "/lib/voxel.glsl"
@@ -47,8 +48,8 @@ vec3 tracedLight(vec3 n, float dist) {
     return sum / ws;
 }
 // Short march through the depth buffer towards the lamps: table legs, eaves and garlands get their own shadow.
-float lampShadow(vec3 view, vec3 nView, vec3 dirView, float dither) {
-    float reach = 1.9, hit = 0.0, prev = 0.0;
+float lampShadow(vec3 view, vec3 nView, vec3 dirView, float dither, float reach) {
+    float hit = 0.0;
     vec3 o = view + nView * (0.02 + 0.0015 * length(view));
     for (int i = 0; i < 14; i++) {
         float t = reach * pow((float(i) + dither) / 14.0, 1.4) + 0.02;
@@ -62,6 +63,37 @@ float lampShadow(vec3 view, vec3 nView, vec3 dirView, float dither) {
     }
     return 1.0 - 0.80 * hit * (1.0 - smoothstep(24.0, 44.0, length(view)));
 }
+#if LAMP_RAYS == 1
+// Resolve close, competing lamps separately. Only the Photo preset pays for the local search.
+// Preserve the propagated field as fill light where an emitter is occluded.
+vec3 localVisibility(vec3 grid, vec3 n, vec3 view, float dither) {
+    vec3 o = grid + n * 0.045;
+    ivec3 centre = ivec3(floor(o));
+    if (any(lessThan(centre, ivec3(2))) || any(greaterThanEqual(centre, VOX - 2))) return vec3(1.0);
+    vec3 total = vec3(0.06), seen = total;
+    int count = 0;
+    for (int y = -2; y <= 2; ++y) for (int z = -2; z <= 2; ++z) for (int x = -2; x <= 2; ++x) {
+        ivec3 cell = centre + ivec3(x, y, z);
+        uint v = texelFetch(voxelTex, cell, 0).r;
+        if (voxLevel(v) == 0u) continue;
+        vec3 delta = vec3(cell) + 0.5 - o;
+        float r = length(delta);
+        if (r < 0.15 || r > 2.5 || dot(n, delta) <= 0.0) continue;
+        vec3 dir = delta / r;
+        vec3 flux = lampHue(voxKind(v)) * pow(LAMP_FALL, 15.0 - float(voxLevel(v)))
+                  * (1.0 - smoothstep(1.7, 2.5, r)) * sat(dot(dir, n)) / (0.4 + r * r);
+        Hit occ = walk(o, dir, 8, dither);
+        vec3 visibility = occ.tint;
+        if (occ.solid && ivec3(floor(o + dir * occ.t - occ.n * 0.001)) != cell) visibility *= 0.16;
+        else if (r > 0.68) visibility *= lampShadow(view, mat3(gbufferModelView) * n,
+                                                   mat3(gbufferModelView) * dir, dither, min(r - 0.55, 1.9));
+        total += flux;
+        seen += visibility * flux;
+        if (++count == 6) return seen / total;
+    }
+    return seen / total;
+}
+#endif
 vec3 shineSpec(vec3 n, vec3 v, vec3 l, float rough, vec3 f0) {
     float a = rough * rough, a2 = a * a;
     vec3 h = normalize(l - v);
@@ -108,31 +140,26 @@ void main() {
     if (depth >= 1.0) {
         vec3 c = dir.y > 0.0 ? textureLod(colortex7, skyUv(dir), 0.0).rgb : skyGradient(dir, sun);
         if (realSky()) {
-            c += celestialBodies(dir, sun) + meteor(dir) * nightAmount(sun.y);
-#if CLOUDS > 0
-            float dist;
-  #if CLOUDS == 3
-            vec4 cl = thickClouds(dir, sun, direct, ambient, dist);
-  #else
-            vec4 cl = clouds(dir, sun, direct, ambient, dist);
-  #endif
-            c = c * (1.0 - cl.a) + cl.rgb;
-            c = mix(c, textureLod(colortex7, skyUv(normalize(vec3(dir.x, max(dir.y, 0.02), dir.z))), 0.0).rgb, cl.a * smoothstep(500.0, 2200.0, dist) * 0.6);
-#endif
+            float liquid = texelFetch(colortex7, ivec2(1, 0), 0).a * (1.0 - texelFetch(colortex7, ivec2(0), 0).a);
+            vec3 bodies = celestialBodies(dir, sun) + meteor(dir) * nightAmount(sun.y);
+            c = horizon(dir, sun, direct, ambient, c, bodies, liquid).rgb;
         }
         outColor = vec4(c, 1.0);
         return;
     }
     vec3 player = viewToPlayer(view);
-    vec4 data = texture(colortex1, uv), nd = texture(colortex2, uv);
+    vec4 data = texelFetch(colortex1, ivec2(gl_FragCoord.xy), 0), nd = texture(colortex2, uv);
     vec3 albedo = texture(colortex0, uv).rgb, n = octDecode(nd.xy);
-    int mat = int(data.b * 255.0);
+    int mat = decodeMaterial(data.b);
     bool hand = depth < 0.56;
 
     float ao = mix(1.0, nd.w, 0.85);
     if (!hand) ao *= contactShade(view, mat3(gbufferModelView) * n, dither);
     float ndl = dot(n, L); vec3 sh = vec3(1.0);
-    if (ndl > -0.25 || mat == M_LEAVES || mat == M_PLANT) sh = shadowSoft(player, n, max(ndl, 0.0), data.y, dither);
+    bool foliage = mat == M_LEAVES || mat == M_PLANT;
+    // Offset a two-sided leaf toward the light so its own shadow does not erase transmission.
+    if (foliage) sh = shadowSoft(player, ndl < 0.0 ? -n : n, abs(ndl), data.y, dither);
+    else if (ndl > -0.25 || mat == M_SNOW) sh = shadowSoft(player, n, max(ndl, 0.0), data.y, dither);
     if (!hand) sh *= cloudShade(player + cameraPosition, L, dither, 4);
     float dist = length(player);
     vec4 rel = texelFetch(colortex12, ivec2(gl_FragCoord.xy), 0);
@@ -143,7 +170,8 @@ void main() {
     vec3 rn = hand && !gear ? n : octDecode(rel.xy);
     float rndl = dot(rn, L), diffuse = sat(rndl) * smoothstep(-0.02, 0.10, ndl);
     if (mat == M_SNOW) diffuse = sat((rndl + 0.20) / 1.20) * 0.94;
-    if (mat == M_LEAVES || mat == M_PLANT) diffuse = diffuse * 0.62 + 0.26 + 0.95 * pow(sat(dot(-dir, L)), 3.0) * step(0.0, 1.0);
+    // dir points away from the eye. Forward scattering peaks when looking at the sun.
+    if (foliage) diffuse = diffuse * 0.62 + 0.26;
     vec3 traced = hand ? ambient * sq(data.y) * (0.66 + 0.34 * n.y) : tracedLight(n, dist);
     traced *= 1.0 + 0.55 * dot(rn - n, vec3(0.0, 1.0, 0.0)) + 0.35 * dot(rn - n, L);
     vec3 grid = toGrid(player), lampDir = lampSlope(grid + n * 0.6);
@@ -153,8 +181,13 @@ void main() {
     lamps *= mix(1.0, turn, gridEdge(grid));
     if (!hand && dot(lampDir, lampDir) > 0.5 && luma(lamps) > 0.002) {
         vec3 wob = normalize(lampDir + 0.35 * (hash33(vec3(gl_FragCoord.xy, float(frameCounter % 64))) - 0.5));
-        if (dot(wob, n) > 0.02) lamps *= lampShadow(view, mat3(gbufferModelView) * n, mat3(gbufferModelView) * wob, dither);
+        float shade = dot(wob, n) > 0.02 ? lampShadow(view, mat3(gbufferModelView) * n, mat3(gbufferModelView) * wob, dither, 1.9) : 1.0;
+        lamps *= shade;
     }
+#if LAMP_RAYS == 1
+    if (!hand && dist < 20.0 && luma(lamps) > 0.04 && gridEdge(grid) > 0.0)
+        lamps *= mix(vec3(1.0), localVisibility(grid, n, view, dither), 0.76 * (1.0 - smoothstep(12.0, 20.0, dist)));
+#endif
     if (mat == M_LEAVES || mat == M_PLANT) traced *= 1.35;
 #ifdef CAUSTICS
     float deep = hand ? -1.0 : waterAbove(grid + n * 0.03);
@@ -167,6 +200,20 @@ void main() {
     light += lamps * ao * mix(1.0, 0.42, dayAmount(sun.y) * sq(data.y));
     light += vec3(0.0035, 0.0042, 0.0065) * (1.0 + 60.0 * nightVision);
 
+    if (foliage && TRANSLUCENCE > 0.0) {
+        float through = pow(sat(dot(dir, L)), 4.0) * (0.42 + 0.58 * sat(-rndl));
+        float thin = mix(0.42, 1.0, smoothstep(0.025, 0.36, luma(albedo))) * (0.5 + 0.5 * ao);
+        light += direct * sh * vec3(1.16, 1.04, 0.68) * (1.25 * through * thin * TRANSLUCENCE);
+    }
+    if (mat == M_SNOW && TRANSLUCENCE > 0.0) {
+        // Wrapped irradiance approximates scattering through the top layer of snow.
+        float wrap = sat((rndl + 0.48) / 1.48);
+        float glint = pow(sat(dot(dir, L)), 5.0);
+        vec3 scatter = direct * sh * wrap * (0.065 + 0.29 * glint);
+        scatter += vec3(0.035, 0.062, 0.115) * ambient * sq(data.y) * (1.0 - sat(ndl));
+        scatter += lamps * vec3(0.21, 0.16, 0.12) * (1.0 - 0.45 * sat(dot(n, lampDir)));
+        light += scatter * TRANSLUCENCE * ao;
+    }
     vec3 c = albedo * light * (1.0 - 0.88 * data.a);
 #if REFLECTIONS > 0
     if (gear && hand) {                                                         // held tools: one mirror ray of their own

@@ -31,6 +31,7 @@ float cloudCell(vec2 c) {
 // Walk the cells crossed inside a thin slab. rgb is lit colour, a is coverage, dist is the entry distance.
 vec4 clouds(vec3 d, vec3 sun, vec3 direct, vec3 ambient, out float dist) {
     dist = 1e6;
+    if (abs(d.y) < 1e-5) return vec4(0.0);
     float side = cameraPosition.y < CLOUD_Y ? 1.0 : -1.0;
     if (cameraPosition.y > CLOUD_Y && cameraPosition.y < CLOUD_Y + CLOUD_H) side = 0.0;
     if (d.y * side <= 0.012 && side != 0.0) return vec4(0.0);
@@ -183,7 +184,7 @@ vec3 stars(vec3 q) {
     if (r.x < 0.90 - 0.13 * galaxyBand(q) * min(MILKY_WAY, 1.0)) return vec3(0.0);
     vec2 l = abs(fract(g) - 0.25 - 0.5 * r.yz);
     float size = mix(0.045, 0.115, sq(sq(fract(r.x * 91.7))));
-    float px = fwidth(g.x) * 0.75;
+    float px = max(fwidth(g.x) * 0.75, 1e-4);
     float s = 1.0 - smoothstep(size - px, size + px, max(l.x, l.y));
     s *= min(1.0, size / max(px, 1e-4));
     float tw = 0.72 + 0.28 * sin(frameTimeCounter * (1.0 + 2.5 * r.y) + r.z * 40.0);
@@ -198,6 +199,7 @@ vec3 celestialBodies(vec3 d, vec3 sun) {
     float night = nightAmount(sun.y);
     if (night > 0.0) c += stars(q) * night * clear * STARS_I * smoothstep(0.0, 0.18, d.y) * 0.9;
     if (night > 0.0 && MILKY_WAY > 0.0) c += starDust(q) * night * clear * MILKY_WAY * smoothstep(0.05, 0.3, d.y);
+    if (abs(q.z) < 0.001) return c;
     if (q.z > 0.0) {
         vec2 u = abs(q.xy / q.z);
         float e = max(u.x, u.y);

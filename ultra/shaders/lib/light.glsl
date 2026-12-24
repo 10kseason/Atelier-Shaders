@@ -43,7 +43,7 @@ vec3 shadeSimple(vec3 n, vec3 player, vec2 lm, vec3 shadow, float ao, int mat, v
     float diffuse = sat(ndl);
     if (mat == M_SNOW) diffuse = sat((ndl + 0.22) / 1.22) * 0.94;             // light bleeds round the drift
     if (mat == M_LEAVES || mat == M_PLANT) {
-        float through = pow(sat(dot(-view, L)), 3.0);
+        float through = TRANSLUCENCE * pow(sat(dot(view, L)), 4.0);
         diffuse = diffuse * 0.62 + 0.30 + through * 0.85;
     }
     float sky = sq(lm.y) * (0.25 + 0.75 * lm.y);

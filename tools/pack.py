@@ -3,18 +3,23 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKS = {"standard": "LunaAtelier-Shader-1.2.zip", "ultra": "LunaAtelier-Shader-Ultra-1.3.zip"}
+PACKS = {"standard": "LunaAtelier-Shader-1.2.zip", "ultra": "LunaAtelier-Shader-Ultra-1.4.1.zip"}
 
 out = ROOT / "dist"
 out.mkdir(exist_ok=True)
 for folder, name in PACKS.items():
-    files = sorted(p for p in (ROOT / folder).rglob("*") if p.is_file())
+    base = ROOT / folder
+    files = {p.relative_to(base): p for p in sorted(base.rglob("*")) if p.is_file()}
+    files[Path("LICENSE.txt")] = ROOT / "LICENSE"
+    stamp = (2026, 12, 24 if folder == "ultra" else 23, 0, 0, 0)
     with zipfile.ZipFile(out / name, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in files:
-            info = zipfile.ZipInfo(f.relative_to(ROOT / folder).as_posix(), (2026, 12, 23, 0, 0, 0))
+        # Keep Standard 1.2's archive order. Ultra 1.4.1 includes explicit folder entries.
+        if folder == "ultra":
+            for directory in ("shaders/", "shaders/lang/", "shaders/lib/"):
+                z.writestr(zipfile.ZipInfo(directory, stamp), b"")
+            files = dict(sorted(files.items(), key=lambda item: tuple(s.lower() for s in item[0].parts)))
+        for path, f in files.items():
+            info = zipfile.ZipInfo(path.as_posix(), stamp)
             info.compress_type = zipfile.ZIP_DEFLATED
             z.writestr(info, f.read_bytes())
-        info = zipfile.ZipInfo("LICENSE.txt", (2026, 12, 23, 0, 0, 0))
-        info.compress_type = zipfile.ZIP_DEFLATED
-        z.writestr(info, (ROOT / "LICENSE").read_bytes())
-    print(name, len(files) + 1, "files")
+    print(name, len(files), "files")

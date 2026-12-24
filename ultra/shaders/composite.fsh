@@ -6,12 +6,26 @@
 #include "/lib/shadow.glsl"
 #include "/lib/voxel.glsl"
 uniform sampler2D depthtex0, colortex7;
+#include "/lib/local.glsl"
 in vec2 uv;
 flat in vec3 sun, L, direct, ambient;
 /* RENDERTARGETS: 4 */
 layout(location = 0) out vec4 outMist;
-float mistDensity(vec3 w) {
+// Estimate height above a surface locally. Ignore partial blocks and glass.
+float floorHeight(vec3 g) {
+    ivec3 p = ivec3(floor(g));
+    for (int j = 1; j <= 4 && j <= p.y; ++j) {
+        uint v = texelFetch(voxelTex, p - ivec3(0, j, 0), 0).r;
+        if (voxWater(v) || (v != 0u && !voxPartial(v) && (voxKind(v) == 0u || voxLevel(v) > 0u)))
+            return float(j - 1) + fract(g.y);
+    }
+    return 8.0;
+}
+float mistDensity(vec3 w, float h, float exposure) {
     float low = exp(-max(w.y - 80.0, 0.0) * 0.105);
+#if GROUND_MIST == 1
+    low += (1.0 - smoothstep(0.1, 3.8, h)) * exposure * (0.35 + 1.4 * duskAmount(sun.y));
+#endif
     float drift = 0.55 + 0.9 * cloudy(w.xz * 0.045 + frameTimeCounter * vec2(0.022, 0.010) + w.y * 0.05);
     float d = 0.0021 * low * drift;
     d *= 1.0 + 1.3 * duskAmount(sun.y) + 0.8 * nightAmount(sun.y) + 1.6 * rainStrength;
@@ -34,14 +48,13 @@ float steam(vec3 w) {
 #endif
 }
 // Powder that the wind drags over the ground.
-float gust(vec3 w, float snowing) {
-    float h = w.y - 80.6;
-    if (snowing < 0.02 || SNOW_GUST <= 0.0 || h < -1.0 || h > 14.0) return 0.0;
+float gust(vec3 w, float snowing, float h) {
+    if (snowing < 0.02 || SNOW_GUST <= 0.0 || h > 4.0) return 0.0;
     float t = frameTimeCounter;
     vec2 p = vec2(w.x * 0.16 - t * 0.85, w.z * 0.42 + 0.7 * sin(w.x * 0.07 - t * 0.4));
     float n = cloudy(p) * 0.6 + cloudy(p * vec2(2.3, 2.1) - vec2(t * 0.5, h * 0.4)) * 0.4;
     float swell = 0.35 + 0.65 * smoothstep(0.35, 0.7, cloudy(vec2(t * 0.11 - w.x * 0.012, w.z * 0.012)));
-    return smoothstep(0.46, 0.80, n) * exp(-max(h, 0.0) * 0.42) * swell * snowing * SNOW_GUST * 0.050;
+    return smoothstep(0.46, 0.80, n) * exp(-h * 0.72) * (1.0 - smoothstep(2.0, 4.0, h)) * swell * snowing * SNOW_GUST * 0.050;
 }
 void main() {
     float depth = texture(depthtex0, uv).r;
@@ -51,7 +64,7 @@ void main() {
     outMist = vec4(0.0, 0.0, 0.0, 1.0);
     if (!realSky()) return;
     float reach = min(dist, 150.0);
-    float snowing = texelFetch(colortex7, ivec2(0), 0).a * rainStrength;
+    float snowing = texelFetch(colortex7, ivec2(0), 0).a * rainStrength * localWeather();
 #if LIGHTSHAFTS > 0
     const int N = LIGHTSHAFTS;
 #else
@@ -60,15 +73,21 @@ void main() {
     float dither = ditherIGN(gl_FragCoord.xy), trans = 1.0, prev = 0.0;
     float mu = dot(dir, L);
     float phase = 0.20 + 1.5 * pow(sat(0.5 + 0.5 * mu), 8.0) + 2.0 * pow(sat(mu), 40.0);
-    float indoors = smoothstep(0.0, 0.6, float(eyeBrightnessSmooth.y) / 240.0);
+    float outdoorLight = smoothstep(0.0, 0.6, float(eyeBrightnessSmooth.y) / 240.0);
     vec3 sum = vec3(0.0), sky = mix(ambient, textureLod(colortex7, skyUv(normalize(vec3(dir.x, abs(dir.y) * 0.5 + 0.06, dir.z))), 0.0).rgb, 0.65);
     vec3 beam = direct * phase * SHAFT_I * (sun.y > 0.0 ? 1.0 : 1.5);
+    sky *= mix(vec3(1.0), vec3(1.13, 0.94, 0.88), duskAmount(sun.y) * (1.0 - rainStrength));
     float shade = 1.0;
     for (int i = 0; i < N; i++) {
-        float q = (float(i) + dither) / float(N), t = reach * pow(q, 1.6), dt = max(t - prev, 0.0);
-        prev = t;
-        vec3 p = dir * t;
-        float wet = steam(p + cameraPosition), d = mistDensity(p + cameraPosition) + gust(p + cameraPosition, snowing) + wet;
+        // Jitter the sample, not the length of the interval it represents.
+        float endT = reach * pow(float(i + 1) / float(N), 1.6);
+        float t = mix(prev, endT, dither), dt = endT - prev;
+        prev = endT;
+        vec3 p = dir * t, g = toGrid(p), w = p + cameraPosition;
+        float edge = gridEdge(g), h = 8.0;
+        if (edge > 0.0 && outdoorLight > 0.02 && (GROUND_MIST == 1 || snowing > 0.02)) h = floorHeight(g);
+        float wet = steam(w);
+        float d = mistDensity(w, h, outdoorLight * edge) + gust(w, snowing * outdoorLight * edge, h) + wet;
 #if LIGHTSHAFTS > 0
         vec3 sc = shadowClip(p) - vec3(0.0, 0.0, 0.0002);
         vec3 s = mix(vec3(shadowTap(sc)) * shadowTint(sc), vec3(1.0), shadowEdge(p));
@@ -77,10 +96,10 @@ void main() {
 #endif
         if (i % 2 == 0) shade = cloudShade(p + cameraPosition, L, 0.5, 1);
         s *= shade;
-        float open = mix(s.g * 0.6 + 0.4 * indoors, 1.0, smoothstep(8.0, 40.0, t));
+        float open = mix(s.g * 0.6 + 0.4 * outdoorLight, 1.0, smoothstep(8.0, 40.0, t));
         float a = 1.0 - exp(-d * dt);
-        vec3 g = toGrid(p), lanterns = vec3(0.0);
-        if (gridEdge(g) > 0.0) lanterns = lampCurve(lampFetch(g)) * gridEdge(g) * 0.40 * LAMP_MIST * (1.0 + 2.2 * snowing);
+        vec3 lanterns = vec3(0.0);
+        if (edge > 0.0) lanterns = lampCurve(lampFetch(g)) * edge * (0.40 + 0.18 * wet + 0.10 * rainStrength) * LAMP_MIST * (1.0 + 2.2 * snowing);
         float thin = 1.0 - exp(-0.0011 * LAMP_MIST * dt * (0.4 + 0.6 * nightAmount(sun.y)));       // a trace of haze so lamps bloom in clear air
         sum += lanterns * thin * trans;
         sum += (beam * s + sky * open + lanterns) * a * trans;

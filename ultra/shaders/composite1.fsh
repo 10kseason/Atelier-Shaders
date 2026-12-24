@@ -2,18 +2,26 @@
 // Traces reflections and keeps a running average on rough surfaces, where single rays are noisy.
 #include "/lib/common.glsl"
 #include "/lib/palette.glsl"
+#include "/lib/sky.glsl"
 #include "/lib/shadow.glsl"
 #include "/lib/voxel.glsl"
-uniform sampler2D colortex0, colortex1, colortex2, colortex7, colortex12, colortex14, depthtex0, depthtex1;
+uniform sampler2D colortex0, colortex1, colortex2, colortex6, colortex7, colortex12, colortex14, depthtex0, depthtex1;
 #include "/lib/bounce.glsl"
 in vec2 uv;
 flat in vec3 sun, L, direct, ambient;
 /* RENDERTARGETS: 14 */
 layout(location = 0) out vec4 outMirror;
 
-vec3 skyMirror(vec3 d) { return textureLod(colortex7, skyUv(vec3(d.x, abs(d.y), d.z)), 0.0).rgb; }
+vec4 skyMirror(vec3 d) {
+    vec2 st = skyUv(vec3(d.x, abs(d.y), d.z));
+#if SKY_MIRROR == 1
+    return textureLod(colortex6, st, 0.0);
+#else
+    return vec4(textureLod(colortex7, st, 0.0).rgb, 1.0);
+#endif
+}
 
-bool roughKind(int m) { return m != M_WATER && m != M_GLASS && m != M_ONSEN && m != M_ICE && m != M_PUDDLE && m != M_ENTITY; }
+bool roughKind(int m) { return m != M_WATER && m != M_GLASS && m != M_ONSEN && m != M_ICE && m != M_ENTITY; }
 
 vec4 trace(vec3 view, vec3 r, float dither) {
     float stepLen = 0.18 + 0.012 * length(view), t = stepLen * (0.4 + dither);
@@ -52,8 +60,8 @@ void main() {
     vec3 view = screenToView(uv, depth), player = viewToPlayer(view);
     vec3 dir = normalize(viewDirToPlayer(view));
     float dist = length(player), dither = ditherIGN(gl_FragCoord.xy);
-    vec4 data = texture(colortex1, uv), rel = texelFetch(colortex12, px, 0);
-    int mat = int(data.b * 255.0);
+    vec4 data = texelFetch(colortex1, px, 0), rel = texelFetch(colortex12, px, 0);
+    int mat = decodeMaterial(data.b);
     vec3 n = octDecode(nd.xy), gn = n, w = player + cameraPosition;
     float rough = 0.0;
     if (mat == M_ICE && n.y > 0.5) {                                             // skate marks and frozen bubbles
@@ -62,8 +70,11 @@ void main() {
     }
     if (roughKind(mat)) {
         rough = rel.z;
-        vec3 bn = octDecode(rel.xy), rnd = hash33(vec3(gl_FragCoord.xy, float(frameCounter % 256)));
-        float a = sq(rough), x = min(rnd.x, 0.90), phi = 6.2831853 * rnd.y;
+        n = octDecode(rel.xy);
+    }
+    if (rough > 0.08) {
+        vec3 bn = n, rnd = hash33(vec3(gl_FragCoord.xy, float(frameCounter % 256)));
+        float a = sq(rough) * smoothstep(0.08, 0.15, rough), x = min(rnd.x, 0.90), phi = 6.2831853 * rnd.y;
         float ct = sqrt((1.0 - x) / (1.0 + (a * a - 1.0) * x)), st = sqrt(max(1.0 - ct * ct, 0.0));
         vec3 up = abs(bn.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), tx = normalize(cross(up, bn)), ty = cross(bn, tx);
         n = normalize(bn * ct + (tx * cos(phi) + ty * sin(phi)) * st);
@@ -72,8 +83,9 @@ void main() {
     vec3 r = reflect(dir, n);
     if (r.y < 0.0 && gn.y > 0.5) r.y = -r.y;
     float open = smoothstep(0.25, 0.95, data.y);
-    vec3 refl = skyMirror(r) * (r.y > -0.1 ? 1.0 : 0.35) * open;
-    float spec = pow(sat(dot(r, L)), 420.0) * step(0.5, data.y);
+    vec4 sky = skyMirror(r);
+    vec3 refl = sky.rgb * (r.y > -0.1 ? 1.0 : 0.35) * open;
+    float spec = sky.a * pow(sat(dot(r, L)), 420.0) * step(0.5, data.y);
   #ifdef RT_REFLECT
     vec3 grid = toGrid(player);
     if (gridEdge(grid) > 0.0) {                                                  // blocks the camera cannot see
@@ -92,15 +104,18 @@ void main() {
     spec *= 1.0 - hit.a;
   #endif
     if (!roughKind(mat)) refl += direct * spec * 5.0 * (mat == M_GLASS ? 6.0 : 14.0);
-    refl = min(refl, vec3(rough > 0.08 ? 7.0 : 40.0));
+    refl = min(refl, vec3(mix(40.0, 7.0, smoothstep(0.08, 0.19, rough))));
     if (rough > 0.08) {
         vec3 before = player + cameraPosition - previousCameraPosition;
         vec4 pc = gbufferPreviousProjection * (gbufferPreviousModelView * vec4(before, 1.0));
         vec2 pu = pc.xy / pc.w * 0.5 + 0.5;
-        if (pu == clamp(pu, 0.0, 1.0)) {
+        if (pc.w > 0.0 && all(greaterThanEqual(pu, vec2(0.0))) && all(lessThan(pu, vec2(1.0)))) {
             vec4 past = texelFetch(colortex14, ivec2(pu * vec2(viewWidth, viewHeight)), 0);
             float expect = length(before);
-            if (past.a > 0.0 && abs(past.a - expect) < 0.10 + expect * 0.03 && !any(isnan(past))) refl = mix(past.rgb, refl, mix(0.30, 0.06, sat(rough * 2.2)));
+            if (past.a > 0.0 && abs(past.a - expect) < 0.10 + expect * 0.03 && !any(isnan(past)) && !any(isinf(past))) {
+                float keep = smoothstep(0.08, 0.18, rough) * mix(0.70, 0.94, sat(rough * 2.2));
+                refl = mix(refl, past.rgb, keep);
+            }
         }
     }
     if (any(isnan(refl)) || any(isinf(refl))) refl = vec3(0.0);

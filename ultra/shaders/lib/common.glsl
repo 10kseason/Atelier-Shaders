@@ -36,10 +36,13 @@ bool realSky() {
 #define M_HANGING 9
 #define M_POLISHED 11
 #define M_INDOOR 10
-#define M_PUDDLE 12
 #define M_ENTITY 20
 #define M_GEAR 22
 #define M_ONSEN 21
+
+// colortex1 is RGBA8. Write exact UNORM values, then round only on read.
+float encodeMaterial(int m) { return float(m) / 255.0; }
+int decodeMaterial(float b) { return int(b * 255.0 + 0.5); }
 
 vec3 toLinear(vec3 c) { return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }
 vec3 toSrgb(vec3 c) { return max(1.055 * pow(max(c, 0.0), vec3(0.416666667)) - 0.055, 0.0); }

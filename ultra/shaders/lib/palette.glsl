@@ -38,6 +38,10 @@ vec3 skyGradient(vec3 d, vec3 sun) {
     vec3 day = mix(vec3(0.085, 0.235, 0.66), vec3(0.50, 0.72, 0.98), low);
     vec3 duskLow = mix(vec3(0.64, 0.38, 0.47), vec3(1.60, 0.66, 0.25), side * side);
     vec3 dusk = mix(vec3(0.085, 0.115, 0.36), mix(vec3(0.44, 0.28, 0.44), duskLow, exp(-up * 3.6)), exp(-up * 2.1));
+    // A cool upper sky above a narrow peach band facing the setting sun.
+    float blush = SUNSET_I * exp(-sq((h - 0.035) / 0.115));
+    dusk *= mix(vec3(1.0), vec3(0.80, 0.87, 1.18), 0.55 * blush * smoothstep(0.08, 0.65, up));
+    dusk += vec3(0.42, 0.115, 0.075) * blush * sq(side) * exp(-sq((up - 0.105) * 6.0));
     vec3 night = mix(vec3(0.0032, 0.0066, 0.022), vec3(0.012, 0.027, 0.070), low) * NIGHT_I;
 
     vec3 c = day * dayAmount(h);
@@ -54,7 +58,8 @@ vec3 skyGradient(vec3 d, vec3 sun) {
 
 // Panorama buffer: x is the azimuth, y is the square root of the elevation.
 vec2 skyUv(vec3 d) {
-    return vec2(atan(d.z, d.x) / (2.0 * PI) + 0.5, sqrt(sat(d.y)) * 0.98 + 0.01);
+    float azimuth = dot(d.xz, d.xz) < 1e-12 ? 0.0 : atan(d.z, d.x);
+    return vec2(azimuth / (2.0 * PI) + 0.5, sqrt(sat(d.y)) * 0.98 + 0.01);
 }
 vec3 skyFromUv(vec2 uv) {
     float a = (uv.x - 0.5) * 2.0 * PI, y = sq(sat((uv.y - 0.01) / 0.98));

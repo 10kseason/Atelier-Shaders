@@ -17,6 +17,7 @@ const float voxelDistance = 128.0;
 #define PARALLAX 1 // [0 1 2]
 #define PARALLAX_DEPTH 1.0 // [0.5 1.0 1.5 2.0 3.0]
 #define VARIETY 1.0 // [0.0 0.5 1.0 1.6]
+#define ICE_CLEAR 0.75 // [0.0 0.25 0.5 0.75 1.0]
 #define RELIEF 1.0 // [0.0 0.5 1.0 1.5 2.0]
 #define LAMP_MIST 1.0 // [0.0 0.5 1.0 1.5 2.0]
 #define AUTO_EXPOSURE // Eyes adapt to the scene
@@ -26,6 +27,19 @@ const float voxelDistance = 128.0;
 #define LIGHTSHAFTS 20 // [10 20 32]
 #define SHAFT_I 1.0 // [0.4 0.7 1.0 1.4 2.0]
 #define MIST_I 1.0 // [0.0 0.5 1.0 1.5 2.0]
+
+// Ultra 1.4. Expensive secondary rays are opt-in outside Photo mode.
+#define SKY_MIRROR 1 // [0 1]
+#define HIGH_CLOUDS 1 // [0 1]
+#define SUNSET_I 1.0 // [0.0 0.5 1.0 1.5]
+#define RAINBOW_I 1.0 // [0.0 0.5 1.0 1.5]
+#define TRANSLUCENCE 1.0 // [0.0 0.5 1.0 1.5]
+#define WATER_BEND 1.0 // [0.0 0.5 1.0 1.5]
+#define AIR_MOTES 1 // [0 1 2]
+#define GROUND_MIST 1 // [0 1]
+#define EDGE_MIST 1 // [0 1]
+#define EXTRA_BOUNCE 0 // [0 1]
+#define LAMP_RAYS 0 // [0 1]
 
 #define CLOUDS 3 // [0 1 2 3]
 #define AURORA_I 1.0 // [0.0 0.5 1.0 1.5 2.0]

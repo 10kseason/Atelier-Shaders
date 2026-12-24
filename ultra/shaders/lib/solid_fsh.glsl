@@ -1,7 +1,9 @@
 #include "/lib/common.glsl"
 #include "/lib/moments.glsl"
+#include "/lib/ice.glsl"
 uniform sampler2D gtexture;
 uniform sampler2D colortex7;
+#include "/lib/local.glsl"
 uniform float alphaTestRef;
 uniform vec4 entityColor;
 uniform int blockEntityId, entityId;
@@ -34,6 +36,24 @@ float height(vec2 p) {
 #ifdef PBR
 uniform sampler2D normals, specular;
 #endif
+// Nothing is drawn behind packed ice, so its depth is painted: cracks reach down like thin sheets, bubbles hang between.
+vec3 insideIce(vec3 w, vec3 n, vec3 v, vec3 surface, float metres) {
+    vec3 r = refract(v, n, 1.0 / 1.31);
+    r /= max(-dot(r, n), 0.35);
+    vec3 a = abs(n);
+    float white = 0.0, wide = 0.010 + metres * 0.0016;                            // no thinner than a pixel far away
+    for (int i = 0; i < 5; i++) {
+        float d = 0.02 + 0.09 * float(i);
+        vec3 p = mod(w, 4096.0) + r * d;
+        vec2 s = a.y > 0.5 ? p.xz : a.x > 0.5 ? p.zy : p.xy;
+        float here = smoothstep(0.40, 0.62, cloudy(s * 0.31 + 9.0));              // some spots stay whole
+        white += (1.0 - smoothstep(0.0, wide * (1.0 + 1.5 * d), crackEdge(s * 0.55))) * here * (i == 0 ? 0.55 : 0.20) * exp(-d * 3.0);
+        vec2 q = s * 6.0 + float(i) * 37.7, cell = floor(q), at = fract(q) - 0.5;
+        float size = hash12(cell + 3.0);
+        if (size > 0.93) white += (1.0 - smoothstep(0.5, 1.0, length(at) / (0.08 + (size - 0.93) * 3.0))) * 0.24 * exp(-d * 2.0) * (1.0 - smoothstep(8.0, 20.0, metres));
+    }
+    return mix(surface * vec3(0.34, 0.56, 0.66), vec3(0.62, 0.78, 0.86), sat(white));
+}
 // World directions in which the texture runs right and down, and texture units per block.
 struct Frame { vec3 t; vec3 b; float scale; bool ok; };
 Frame frameOf(vec2 gx, vec2 gy) {
@@ -149,11 +169,13 @@ void main() {
     vec3 w = player + cameraPosition;
     float open = m == M_INDOOR || underGlass(w) ? 0.0 : smoothstep(0.90, 0.97, lm.y);
     float snowing = texelFetch(colortex7, ivec2(0), 0).a;
+    float film = 0.0, damp = wetness * localWeather();                                       // dry biomes stay dry
     if (m == M_ICE) {
         // Clear lake ice: paler than the block texture, with wind-blown frost.
         float frost = cloudy(w.xz * 0.23) * 0.6 + cloudy(w.xz * vec2(1.3, 0.8) + 21.0) * 0.4;
         float powder = smoothstep(0.56, 0.74, frost) * step(0.9, n.y);
         albedo = mix(albedo, vec3(0.20, 0.42, 0.53) * (0.50 + 0.75 * luma(albedo)), 0.66);
+        if (ICE_CLEAR > 0.0) albedo = mix(albedo, insideIce(w, n, normalize(player), albedo, metres), ICE_CLEAR * (1.0 - smoothstep(28.0, 60.0, metres)));
         albedo = mix(albedo, vec3(0.70, 0.80, 0.88), powder * 0.36);
         shine = 0.95 - 0.55 * powder;
     }
@@ -170,47 +192,49 @@ void main() {
         if (green) albedo.r *= 1.0 + VARIETY * big * 0.45;
     }
   #ifdef WET_WALLS
-    if (wetness * (1.0 - snowing) > 0.01 && abs(n.y) < 0.3 && open > 0.0 && m != M_ICE && m != M_SNOW && m != M_PLANT && m != M_LEAVES) {
+    if (damp * (1.0 - snowing) > 0.01 && abs(n.y) < 0.3 && open > 0.0 && m != M_ICE && m != M_SNOW && m != M_PLANT && m != M_LEAVES) {
         float u = abs(n.x) > 0.5 ? w.z : w.x;
         float run = cloudy(vec2(u * 4.0, w.y * 0.33)) * 0.55 + cloudy(vec2(u * 15.0, w.y * 0.8 + frameTimeCounter * 0.9)) * 0.45;
-        wetWall = smoothstep(0.40, 0.70, run + 0.12 * hollow) * wetness * (1.0 - snowing) * open;
+        wetWall = smoothstep(0.40, 0.70, run + 0.12 * hollow) * damp * (1.0 - snowing) * open;
         albedo *= 1.0 - 0.34 * wetWall * (mapped ? 0.5 + porous : 1.0);
         smoothness = mix(smoothness, 0.84, 0.70 * wetWall);
         shine = max(shine, 0.24 * wetWall);
     }
   #endif
   #ifdef PUDDLES
-    if (wetness * (1.0 - snowing) > 0.01 && n.y > 0.9 && m != M_SNOW && m != M_PLANT && m != M_LEAVES) {
+    if (damp * (1.0 - snowing) > 0.01 && n.y > 0.9 && m != M_SNOW && m != M_PLANT && m != M_LEAVES) {
         float pool = cloudy(w.xz * 0.33) * 0.65 + cloudy(w.xz * 1.1 + 40.0) * 0.35;
-        float wet = wetness * (1.0 - snowing) * open;
-        float puddle = smoothstep(0.50, 0.62, pool + 0.15 * hollow - (mapped ? 0.03 : 0.0)) * wet;
+        float wet = damp * (1.0 - snowing) * open;
+        // As the water level falls the rim dries before the low points.
+        float level = pool + 0.15 * hollow - (mapped ? 0.03 : 0.0) - 0.23 * (1.0 - wet);
+        float puddle = smoothstep(0.43, 0.69, level) * smoothstep(0.0, 0.85, wet);
         albedo *= 1.0 - 0.42 * wet * (0.5 + 0.5 * puddle) * (mapped ? 0.55 + 0.9 * porous : 1.0);
         smoothness = mix(smoothness, 0.84, wet * 0.62 * (1.0 - 0.6 * porous));
         shine = max(shine, 0.34 * wet + 0.62 * puddle);
-        if (puddle > 0.55 && m != M_ICE) m = M_PUDDLE;
+        if (m != M_ICE && m != M_METAL && (!mapped || sm.g <= 0.9)) film = puddle;
     }
   #endif
   #ifdef SNOW_DUST
-    if (wetness * snowing > 0.01 && n.y > 0.9 && m != M_SNOW && m != M_ICE && m != M_PLANT && glow == 0.0) {
+    if (damp * snowing > 0.01 && n.y > 0.9 && m != M_SNOW && m != M_ICE && m != M_PLANT && glow == 0.0) {
         float grid = fine ? 64.0 : 16.0;                                          // stays on the pixel grid of the texture pack
         vec2 g = floor(w.xz * grid) / grid;
         float drift = cloudy(g * 0.7) * 0.55 + cloudy(g * 3.1 + 17.0) * 0.30 + (fine ? cloudy(g * 13.0 + 5.0) * 0.11 + hash12(g * 64.0) * 0.04 : hash12(g * 16.0) * 0.15);
         drift -= 0.17 * hollow - (mapped ? 0.03 : 0.0);
-        float dust = smoothstep(fine ? 0.57 : 0.62, fine ? 0.44 : 0.40, drift) * wetness * snowing * open * (fine ? 0.90 : 0.82);
+        float dust = (1.0 - smoothstep(fine ? 0.44 : 0.40, fine ? 0.57 : 0.62, drift)) * damp * snowing * open * (fine ? 0.90 : 0.82);
         covered = dust;
         albedo = mix(albedo, vec3(0.80, 0.86, 0.95), dust);
         if (dust > 0.5) m = M_SNOW;
     }
   #endif
   #ifdef SNOW_CAPS
-    if (wetness * snowing > 0.01 && abs(n.y) < 0.3 && open > 0.0 && m != M_SNOW && m != M_ICE && m != M_PLANT && m != M_HANGING && glow == 0.0 && metres < 72.0) {
+    if (damp * snowing > 0.01 && abs(n.y) < 0.3 && open > 0.0 && m != M_SNOW && m != M_ICE && m != M_PLANT && m != M_HANGING && glow == 0.0 && metres < 72.0) {
         float drop = 1.0 - fract(w.y - 0.001);
         ivec3 cell = ivec3(floor(toGrid(player - n * 0.02))) + ivec3(0, 1, 0);
         if (drop < 0.36 && all(greaterThanEqual(cell, ivec3(0))) && all(lessThan(cell, VOX)) && texelFetch(voxelTex, cell, 0).r == 0u) {
             float per = fine ? 4.0 : 1.0, g = floor((abs(n.x) > 0.5 ? w.z : w.x) * 16.0 * per) / per;   // a ragged white lip along the top edge
             float lip = 1.2 + 3.2 * cloudy(vec2(g * 0.21, floor(w.y) * 7.3 + dot(floor(w.xz - n.xz * 0.02) * abs(n.xz), vec2(3.1)))) + (fine ? 1.1 * cloudy(vec2(g * 1.3, floor(w.y) * 3.1)) + 0.2 : 1.3) * (fine ? 1.0 : hash12(vec2(g, floor(w.y))));
             if (voxPartial(texelFetch(voxelTex, cell - ivec3(0, 1, 0), 0).r)) lip *= 0.36;   // thin things only carry a dusting
-            if (drop * 16.0 < lip * wetness * snowing * open) { albedo = vec3(0.80, 0.86, 0.95) * (0.93 + 0.07 * hash12(vec2(g, floor(w.y * 16.0)))); m = M_SNOW; shine = 0.0; }
+            if (drop * 16.0 < lip * damp * snowing * open) { albedo = vec3(0.80, 0.86, 0.95) * (0.93 + 0.07 * hash12(vec2(g, floor(w.y * 16.0)))); m = M_SNOW; shine = 0.0; }
         }
     }
   #endif
@@ -219,7 +243,7 @@ void main() {
 #ifdef TERRAIN
     if (m == M_METAL) f0 = 0.45;
     sunk = groove;
-    if (mapped && m != M_PLANT && m != M_PUDDLE && m != M_WATER) {
+    if (mapped && m != M_PLANT && m != M_WATER) {
         vec2 k = nm.xy * (255.0 / 127.0) - 1.0;
         k *= (1.0 - smoothstep(60.0, 110.0, metres)) * (1.0 - 0.72 * covered);
         rn = normalize(fr.t * k.x + fr.b * k.y + n * sqrt(max(1.0 - dot(k, k), 0.02)));
@@ -240,7 +264,25 @@ void main() {
         }
         rough = m == M_INDOOR ? 0.95 : m == M_POLISHED ? 0.34 : m == M_METAL ? 0.28 : m == M_SNOW ? 0.95 : 0.70 - 0.25 * luma(c.rgb);
         rough = mix(rough, 0.20, 0.65 * wetWall);
-        rough = mix(rough, 0.22, sat(shine * 1.2) * float(m == M_PUDDLE || m == M_ICE));
+        rough = mix(rough, 0.22, sat(shine * 1.2) * float(m == M_ICE));
+    }
+    if (m == M_SNOW) {
+        float melt = damp * (1.0 - rainStrength * snowing) * open * smoothstep(0.0, 0.4, n.y);
+        rough = mix(rough, 0.33, melt);
+        albedo *= 1.0 - 0.10 * melt;
+        shine = 0.16 * melt;
+    } else if (film > 0.0) {
+        // Keep the geometric normal for GI. Specular light and reflections share the same wet normal.
+        rn = normalize(mix(rn, n, smoothstep(0.0, 0.94, film)));
+        rough = mix(rough, 0.052, film);
+        f0 = mix(f0, 0.058, film);
+        shine = max(shine, 0.96 * film);
+      #ifdef RAIN_RINGS
+        if (rainStrength > 0.05 && metres < 36.0) {
+            vec2 g = rainRings(w.xz) * rainStrength * film * (1.0 - smoothstep(18.0, 36.0, metres));
+            rn = normalize(rn + vec3(g.x, 0.0, g.y) * 0.17);
+        }
+      #endif
     }
 #endif
 #if defined GEAR_METAL && !defined TERRAIN && !defined UNTEXTURED
@@ -267,12 +309,6 @@ void main() {
     outRelief = vec4(octEncode(rn), rough, packSurface(f0, sunk));
     outAlbedo = vec4(sqrt(albedo), 1.0);
     outColor = vec4(albedo, 1.0);
-    outData = vec4(lm, (float(m) + 0.5) / 255.0, emit);
-#if defined TERRAIN && defined RAIN_RINGS
-    if (m == M_PUDDLE && rainStrength > 0.05 && length(player) < 36.0) {
-        vec2 g = rainRings(w.xz) * rainStrength * (1.0 - smoothstep(18.0, 36.0, length(player)));
-        n = normalize(n + vec3(g.x, 0.0, g.y) * 0.17);
-    }
-#endif
+    outData = vec4(lm, encodeMaterial(m), emit);
     outNormal = vec4(octEncode(n), shine, ao);
 }
