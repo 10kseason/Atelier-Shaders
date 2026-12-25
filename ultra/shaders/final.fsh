@@ -4,6 +4,9 @@
 #include "/lib/palette.glsl"
 #include "/lib/tiles.glsl"
 uniform sampler2D colortex0, colortex5, colortex8;
+#if DETAIL_MODE > 0
+uniform sampler2D colortex1;
+#endif
 in vec2 uv;
 flat in vec2 sunUv;
 flat in float flare, sunH;
@@ -25,11 +28,24 @@ vec3 bloomAt(vec2 t) {
     return sum;
 }
 vec3 tone(vec3 c) {
+#if DETAIL_MODE > 0
+    // A soft shoulder in log exposure with highlight gamut compression.
+    // Keep midtone chroma until a channel approaches the display ceiling.
+    float y = luma(c);
+    if (y <= 1e-7) return vec3(0.0);
+    float stops = log2(y/0.18);
+    float mapped = 1.0/(1.0+exp2(1.93-stops*1.24));
+    vec3 relative = c/y;
+    float peak = max(relative.r,max(relative.g,relative.b));
+    float chroma = min(1.0,(1.0-mapped)/max(0.0001,mapped*(peak-1.0)));
+    return sat(mapped*mix(vec3(1.0),relative,chroma*(1.0-0.20*smoothstep(0.52,0.99,mapped))));
+#else
     // Lamps drift towards cream as they clip, which keeps their hue instead of turning yellow.
     float peak = max(c.r, max(c.g, c.b));
     c = mix(c, vec3(peak), 0.045 + 0.20 * smoothstep(1.2, 9.0, peak));
     c *= 0.70;
     return sat((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14));
+#endif
 }
 void main() {
     vec2 px = 1.0 / vec2(viewWidth, viewHeight);
@@ -38,13 +54,23 @@ void main() {
         vec3 a = texture(colortex0, uv + vec2(px.x, 0.0)).rgb, b = texture(colortex0, uv - vec2(px.x, 0.0)).rgb;
         vec3 d = texture(colortex0, uv + vec2(0.0, px.y)).rgb, e = texture(colortex0, uv - vec2(0.0, px.y)).rgb;
         vec3 lo = min(c, min(min(a, b), min(d, e))), hi = max(c, max(max(a, b), max(d, e)));
+#if DETAIL_MODE > 0
+        int mat = decodeMaterial(texelFetch(colortex1,ivec2(gl_FragCoord.xy),0).b);
+        float detail = mat==M_SNOW ? 0.48 : mat==M_WATER || mat==M_ICE ? 0.68 : mat==M_PLAIN ? 1.16 : 0.92;
+        c = clamp(c+(c-0.25*(a+b+d+e))*SHARPEN*detail,lo,hi);
+#else
         c = clamp(c + (c - 0.25 * (a + b + d + e)) * SHARPEN, lo, hi);
+#endif
     }
     float night = nightAmount(sunH);
     if (BLOOM_I > 0.0) {
         vec3 b = bloomAt(uv);
         float k = (0.080 + 0.055 * night + 0.05 * rainStrength) * BLOOM_I;
+#if DETAIL_MODE > 0
+        c += b * k * 0.81;
+#else
         c = mix(c, b, min(k, 0.5)) + b * k * 0.35;
+#endif
     }
     if (flare > 0.001) {
         vec2 axis = 0.5 - sunUv;

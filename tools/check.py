@@ -1,4 +1,4 @@
-"""Compile every program with glslangValidator in three option sets. This checks syntax, not looks.
+"""Compile the three base option sets and the Ultra Max and Photo presets.
 
 Usage: python tools/check.py        (needs glslangValidator on PATH)
 """
@@ -32,13 +32,25 @@ failed = total = 0
 with tempfile.TemporaryDirectory() as tmp:
     for pack in ("standard", "ultra"):
         base = ROOT / pack / "shaders"
+        variants = SETS.copy()
+        if pack == "ultra":
+            # The default settings leave the advanced optics code out of the shader.
+            props = (base / "shaders.properties").read_text("utf8")
+            for preset in ("MAX", "PHOTO"):
+                match = re.search(rf"^profile\.{preset}\s*=\s*(.+)$", props, re.M)
+                if not match:
+                    raise ValueError(f"Missing Ultra profile: {preset}")
+                variants[preset] = dict(pair.split("=", 1) for pair in match[1].split())
         for f in sorted(p for p in base.iterdir() if p.suffix in STAGE):
-            for name, options in SETS.items():
+            for name, options in variants.items():
                 head, *body = expand(f, base)
                 text = "\n".join(body)
                 for key, value in options.items():
                     line = "" if value is None else f"#define {key} {value}"
                     text = re.sub(rf"^#define {key}\b.*$", line, text, flags=re.M)
+                    if key in ("shadowMapResolution", "shadowDistance"):
+                        text = re.sub(rf"^(const (?:int|float) {key} = )[^;]+;",
+                                      lambda m: m[1] + value + ";", text, flags=re.M)
                 src = Path(tmp) / ("s." + STAGE[f.suffix])
                 src.write_text("\n".join([head, *("#define " + m for m in MACROS), text]), "utf8")
                 run = subprocess.run(["glslangValidator", str(src)], capture_output=True, text=True)

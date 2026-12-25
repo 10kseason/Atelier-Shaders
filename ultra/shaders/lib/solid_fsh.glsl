@@ -11,7 +11,7 @@ uniform int blockEntityId, entityId;
 uniform int currentRenderedItemId;
 uniform sampler2D normals, specular;
 #endif
-#if defined TERRAIN && defined SNOW_CAPS
+#if defined TERRAIN && (defined SNOW_CAPS || DETAIL_MODE > 0)
 #include "/lib/voxel.glsl"
 #endif
 in vec2 uv, lm;
@@ -54,6 +54,9 @@ vec3 insideIce(vec3 w, vec3 n, vec3 v, vec3 surface, float metres) {
     }
     return mix(surface * vec3(0.34, 0.56, 0.66), vec3(0.62, 0.78, 0.86), sat(white));
 }
+#if DETAIL_MODE > 0
+#include "/lib/snow_detail.glsl"
+#endif
 // World directions in which the texture runs right and down, and texture units per block.
 struct Frame { vec3 t; vec3 b; float scale; bool ok; };
 Frame frameOf(vec2 gx, vec2 gy) {
@@ -169,6 +172,16 @@ void main() {
     vec3 w = player + cameraPosition;
     float open = m == M_INDOOR || underGlass(w) ? 0.0 : smoothstep(0.90, 0.97, lm.y);
     float snowing = texelFetch(colortex7, ivec2(0), 0).a;
+#if DETAIL_MODE > 0
+    vec2 wind = normalize(vec2(1.0,0.32+0.19*sin(float(worldDay)*0.3)));
+    float shelter = 0.0;
+    if (n.y>0.9 && open>0.0 && (m==M_SNOW || snowing>0.01) && gridEdge(toGrid(player))>0.0) {
+        ivec3 upwind = ivec3(floor(toGrid(player)+vec3(-wind.x,0.15,-wind.y)));
+        uint neighbour = texelFetch(voxelTex,upwind,0).r;
+        shelter = neighbour!=0u && !voxPartial(neighbour) ? 1.0 : 0.0;
+    }
+    float warmth = smoothstep(0.68,0.99,lm.x);
+#endif
     float film = 0.0, damp = wetness * localWeather();                                       // dry biomes stay dry
     if (m == M_ICE) {
         // Clear lake ice: paler than the block texture, with wind-blown frost.
@@ -221,6 +234,9 @@ void main() {
         float drift = cloudy(g * 0.7) * 0.55 + cloudy(g * 3.1 + 17.0) * 0.30 + (fine ? cloudy(g * 13.0 + 5.0) * 0.11 + hash12(g * 64.0) * 0.04 : hash12(g * 16.0) * 0.15);
         drift -= 0.17 * hollow - (mapped ? 0.03 : 0.0);
         float dust = (1.0 - smoothstep(fine ? 0.44 : 0.40, fine ? 0.57 : 0.62, drift)) * damp * snowing * open * (fine ? 0.90 : 0.82);
+#if DETAIL_MODE > 0
+        dust = sat(dust + 0.35*shelter*damp*snowing*open) * (1.0-0.72*warmth);
+#endif
         covered = dust;
         albedo = mix(albedo, vec3(0.80, 0.86, 0.95), dust);
         if (dust > 0.5) m = M_SNOW;
@@ -268,6 +284,19 @@ void main() {
     }
     if (m == M_SNOW) {
         float melt = damp * (1.0 - rainStrength * snowing) * open * smoothstep(0.0, 0.4, n.y);
+#if DETAIL_MODE > 0
+        melt = max(melt, warmth*0.86*sat(n.y));
+        if (n.y > 0.9 && metres < 36.0) {
+            vec2 slope;
+            float occlusion = snowRelief(w.xz, normalize(player),wind,metres,shelter,slope);
+            float track = metres<12.0 ? trackMask(player) : 0.0;
+            float fresh = (1.0-melt) * (1.0-track);
+            rn = normalize(rn + vec3(slope.x,0.0,slope.y)*fresh);
+            ao *= mix(1.0,occlusion,fresh);
+            albedo *= 1.0 - track*0.22;
+            rough *= 1.0 - track*0.32;
+        }
+#endif
         rough = mix(rough, 0.33, melt);
         albedo *= 1.0 - 0.10 * melt;
         shine = 0.16 * melt;

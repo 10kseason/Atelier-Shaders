@@ -17,7 +17,13 @@ void main() {
         const float w[5] = float[5](0.227, 0.194, 0.122, 0.054, 0.016);
         for (int k = -4; k <= 4; k++) {
             vec3 c = textureLod(colortex0, clamp(t + vec2(float(k) * px, 0.0), vec2(0.001), vec2(0.999)), float(i + 1)).rgb;
+#if DETAIL_MODE > 0
+            float light = luma(c);
+            float knee = smoothstep(0.24,1.45,light);
+            sum += c*w[abs(k)]*(0.16+0.84*knee)/(1.0+0.037*light);
+#else
             sum += c * w[abs(k)] / (1.0 + 0.10 * luma(c));
+#endif
         }
     }
     outBloom = vec4(sum, 1.0);
@@ -31,7 +37,14 @@ void main() {
         }
         float now = exp(total / ws), was = imageLoad(colorimg8, ivec2(1, 0)).r;
         if (!(was > 0.0) || was > 100.0) was = now;
+#if DETAIL_MODE > 0
+        float stops = log2(max(now,0.004)/max(was,0.004));
+        float rate = mix(0.48,stops>0.0?2.25:1.08,smoothstep(0.12,2.7,abs(stops)));
+        float adapted = was*exp2(clamp(stops,-4.0,4.0)*(1.0-exp(-frameTime*rate)));
+        imageStore(colorimg8,ivec2(1,0),vec4(frameCounter<2 ? now : adapted));
+#else
         imageStore(colorimg8, ivec2(1, 0), vec4(mix(was, now, 1.0 - exp(-frameTime * (now > was ? 1.8 : 0.9)))));
+#endif
     }
 #endif
 }

@@ -1,3 +1,7 @@
+#if DETAIL_MODE > 0
+uniform float thunderStrength;
+uniform vec4 lightningBoltPosition;
+#endif
 // Aurora, square clouds, stars and the square sun and moon.
 vec3 aurora(vec3 d, float dither) {
     if (d.y < 0.02) return vec3(0.0);
@@ -93,11 +97,21 @@ float cloudShade(vec3 w, vec3 l, float dither, int taps) {
 vec2 cloudColumn(vec2 c) {
     float n = cloudCell(c);
     if (n <= 0.0) return vec2(0.0);
+#if DETAIL_MODE > 0
+    float mass = smoothstep(0.0,0.17,n) * thunderStrength;
+    return vec2(CLOUD_Y - 2.0 * floor(sat(n*7.0)*2.99) - 18.0*mass,
+                CLOUD_Y + 4.0 + 4.0 * floor(sat(n*5.5)*6.99) + 36.0*mass);
+#else
     return vec2(CLOUD_Y - 2.0 * floor(sat(n * 7.0) * 2.99), CLOUD_Y + 4.0 + 4.0 * floor(sat(n * 5.5) * 6.99));
+#endif
 }
 vec4 thickClouds(vec3 d, vec3 sun, vec3 direct, vec3 ambient, out float dist) {
     dist = 1e6;
     float lo = CLOUD_Y - 4.0, hi = CLOUD_Y + 28.0, dy = abs(d.y) < 1e-4 ? 1e-4 : d.y;
+#if DETAIL_MODE > 0
+    lo -= 18.0*thunderStrength;
+    hi += 36.0*thunderStrength;
+#endif
     float t0 = (lo - cameraPosition.y) / dy, t1 = (hi - cameraPosition.y) / dy;
     float tIn = max(min(t0, t1), 0.0), tOut = min(max(t0, t1), tIn + 900.0);
     if (tOut <= tIn || tIn > 2600.0) return vec4(0.0);
@@ -127,6 +141,13 @@ vec4 thickClouds(vec3 d, vec3 sun, vec3 direct, vec3 ambient, out float dist) {
                 }
                 float beam = exp(-tau * 0.85), soft = exp(-tau * 0.22), y = sat((q.y - lo) / 26.0);
                 vec3 c = ambient * (0.40 + 0.62 * y) + direct * (0.40 * beam + 0.17 * soft + silver * (0.25 * soft + 0.75 * beam) * exp(-wide * 0.05));
+#if DETAIL_MODE > 0
+                c *= 1.0 - 0.43 * thunderStrength * (1.0-sat(y));
+                if (lightningBoltPosition.w > 0.0) {
+                    vec2 off = d.xz * ta - lightningBoltPosition.xz;
+                    c += vec3(0.64,0.75,1.0) * exp(-dot(off,off)/6200.0) * (0.30+0.70*soft);
+                }
+#endif
                 sum += c * a * trans;
                 trans *= 1.0 - a;
             }

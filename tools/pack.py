@@ -3,7 +3,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKS = {"standard": "LunaAtelier-Shader-1.2.zip", "ultra": "LunaAtelier-Shader-Ultra-1.4.1.zip"}
+PACKS = {"standard": "LunaAtelier-Shader-1.2.zip", "ultra": "LunaAtelier-Shader-Ultra-1.5.1.zip"}
 
 out = ROOT / "dist"
 out.mkdir(exist_ok=True)
@@ -11,9 +11,9 @@ for folder, name in PACKS.items():
     base = ROOT / folder
     files = {p.relative_to(base): p for p in sorted(base.rglob("*")) if p.is_file()}
     files[Path("LICENSE.txt")] = ROOT / "LICENSE"
-    stamp = (2026, 12, 24 if folder == "ultra" else 23, 0, 0, 0)
+    stamp = (2026, 12, 25 if folder == "ultra" else 23, 0, 0, 0)
     with zipfile.ZipFile(out / name, "w", zipfile.ZIP_DEFLATED) as z:
-        # Keep Standard 1.2's archive order. Ultra 1.4.1 includes explicit folder entries.
+        # Keep Standard 1.2's archive order. Ultra includes explicit folder entries.
         if folder == "ultra":
             for directory in ("shaders/", "shaders/lang/", "shaders/lib/"):
                 z.writestr(zipfile.ZipInfo(directory, stamp), b"")

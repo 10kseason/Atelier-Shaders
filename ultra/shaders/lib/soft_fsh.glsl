@@ -69,6 +69,14 @@ void main() {
             c.a = 1.0 - exp(-thick * 0.55) * 0.82;
         }
         float rim = (1.0 - smoothstep(0.05, 0.34, thick)) * smoothstep(0.35, 0.6, ripple(w.xz * 1.7));
+#if DETAIL_MODE > 0
+        if (!spring && n.y>0.5 && thick<0.85) {
+            float surf = ripple(w.xz*2.4+frameTimeCounter*0.09);
+            float shoreline = 1.0-smoothstep(0.08,0.52+0.22*surf,thick);
+            float froth = smoothstep(0.35,0.68,cloudy(w.xz*12.0+surf*2.0));
+            rim = max(rim,shoreline*froth*smoothstep(0.29,0.57,surf));
+        }
+#endif
         albedo = mix(albedo, vec3(0.80, 0.90, 0.95), rim * 0.55);
         c.a = max(c.a, rim * 0.6);
         shine = 0.95;

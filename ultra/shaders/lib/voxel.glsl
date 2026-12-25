@@ -11,8 +11,11 @@ float gridEdge(vec3 g) {
 // Bits: 31 partial block, 30-27 light level, 26-24 kind, 23-0 colour.
 bool voxPartial(uint v) { return (v & 0x80000000u) != 0u; }
 bool voxWater(uint v) { return v == 0x83000000u; }
-uint voxLevel(uint v) { return (v >> 27) & 15u; }
-uint voxKind(uint v) { return (v >> 24) & 7u; }
+// Unlit kind 6 was unused. Lit kind 6 still denotes a green froglight.
+const uint VOX_LAVA = 0x06000000u;
+bool voxLava(uint v) { return (v & 0x7f000000u) == VOX_LAVA; }
+uint voxLevel(uint v) { return voxLava(v) ? 15u : (v >> 27) & 15u; }
+uint voxKind(uint v) { return voxLava(v) ? 1u : (v >> 24) & 7u; }
 vec3 voxColor(uint v) { return toLinear(vec3((v >> 16) & 255u, (v >> 8) & 255u, v & 255u) / 255.0); }
 
 vec3 lampHue(uint kind) {
@@ -28,9 +31,15 @@ vec3 lampHue(uint kind) {
 #ifndef VOXEL_WRITER
 uniform usampler3D voxelTex;
 uniform sampler3D lampTexA, lampTexB;
-vec3 lampFetch(vec3 g) {
+// RGB is ordinary lighting. Alpha carries lava independently, never mixed into free-space fog.
+vec4 lampField(vec3 g) {
     vec3 t = g / vec3(VOX);
-    return (frameCounter & 1) == 0 ? textureLod(lampTexA, t, 0.0).rgb : textureLod(lampTexB, t, 0.0).rgb;
+    return (frameCounter & 1) == 0 ? textureLod(lampTexA, t, 0.0) : textureLod(lampTexB, t, 0.0);
+}
+vec3 lampFetch(vec3 g) { return lampField(g).rgb; }
+vec3 surfaceLamp(vec3 g, float cap) {
+    vec4 field = lampField(g);
+    return max(field.rgb, lampHue(1u) * min(field.a, cap));
 }
 vec3 lampCurve(vec3 c) {
     float i = max(c.r, max(c.g, c.b));
@@ -42,6 +51,10 @@ vec3 lampCurve(vec3 c) {
     return hue * (l * l * (0.16 + 0.84 * l * l) + pow(l, 9.0)) * 1.75 * LAMP_I;
 }
 struct Hit { bool solid; bool open; uint v; vec3 n; float t; vec3 tint; };
+#if DETAIL_MODE > 0
+uniform usampler3D shapeTex;
+#include "/lib/subcell.glsl"
+#endif
 // Walks block by block. Glass colours the ray, leaves let some rays through.
 Hit walk(vec3 o, vec3 d, int steps, float seed) {
     Hit h; h.solid = false; h.open = false; h.v = 0u; h.n = vec3(0.0); h.t = 0.0; h.tint = vec3(1.0);
@@ -55,13 +68,22 @@ Hit walk(vec3 o, vec3 d, int steps, float seed) {
         side += m * inv; c += ivec3(m) * s;
         if (any(lessThan(c, ivec3(0))) || any(greaterThanEqual(c, VOX))) { h.open = true; return h; }
         uint v = texelFetch(voxelTex, c, 0).r;
+#if DETAIL_MODE > 0
+        if (v == 0u || voxWater(v)) continue;
+        vec3 face = -m * vec3(s);
+        if (voxPartial(v) && !shapeHit(c, o, d, h.t, face)) continue;
+#else
         if (v == 0u || voxPartial(v)) continue;
+#endif
         if (voxLevel(v) == 0u) {
             uint k = voxKind(v);
             if (k == 1u) { vec3 g = voxColor(v); h.tint *= mix(vec3(0.96), g / max(max(g.r, max(g.g, g.b)), 0.05), 0.75); continue; }
             if (k == 2u && fract(seed * 91.7 + float(i) * 0.618) < 0.34) continue;
         }
         h.solid = true; h.v = v; h.n = -m * vec3(s);
+#if DETAIL_MODE > 0
+        h.n = face;
+#endif
         return h;
     }
     return h;

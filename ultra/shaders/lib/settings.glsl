@@ -28,7 +28,8 @@ const float voxelDistance = 128.0;
 #define SHAFT_I 1.0 // [0.4 0.7 1.0 1.4 2.0]
 #define MIST_I 1.0 // [0.0 0.5 1.0 1.5 2.0]
 
-// Ultra 1.4. Expensive secondary rays are opt-in outside Photo mode.
+// 1 and 2 select identical code. Distinct values keep both names selectable in Iris.
+#define DETAIL_MODE 0 // [0 1 2]
 #define SKY_MIRROR 1 // [0 1]
 #define HIGH_CLOUDS 1 // [0 1]
 #define SUNSET_I 1.0 // [0.0 0.5 1.0 1.5]

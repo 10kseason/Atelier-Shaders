@@ -25,10 +25,16 @@ vec3 ambientColor(float h) {
     c = mix(c, vec3(0.72, 0.54, 0.66) * 0.60, duskAmount(h) * 0.72);
     c = mix(c, vec3(0.12, 0.18, 0.40) * 0.20 * NIGHT_I, nightAmount(h));
     c += auroraTint() * auroraAmount(h) * 0.026 * NIGHT_I;
+#if DETAIL_MODE > 0
+    c += auroraTint() * auroraAmount(h) * NIGHT_I * (0.019 + 0.012 * sin(frameTimeCounter * 0.17));
+#endif
     vec3 grey = vec3(0.60, 0.68, 0.84) * (0.06 * NIGHT_I + 0.72 * dayAmount(h));
     return mix(c, grey, rainStrength * 0.85);
 }
 
+#if DETAIL_MODE > 0
+#include "/lib/atmosphere.glsl"
+#endif
 vec3 skyGradient(vec3 d, vec3 sun) {
     if (!realSky()) return toLinear(fogColor) * 0.8 + 0.002;
     float h = sun.y, up = max(d.y, 0.0);
@@ -53,6 +59,10 @@ vec3 skyGradient(vec3 d, vec3 sun) {
     c += moonGlow;
     vec3 storm = mix(vec3(0.40, 0.47, 0.60), vec3(0.56, 0.62, 0.72), low) * (0.030 * NIGHT_I + 0.80 * dayAmount(h));
     storm = mix(storm, storm * vec3(1.12, 0.93, 0.95), duskAmount(h));
+#if DETAIL_MODE > 0
+    if (d.y >= 0.0 && h > -0.11)
+        c = mix(c, singleScatter(d, sun), 0.46 * smoothstep(-0.11, 0.075, h));
+#endif
     return mix(c, storm, rainStrength * 0.93);
 }
 

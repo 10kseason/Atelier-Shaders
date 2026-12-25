@@ -25,7 +25,18 @@ vec3 shadowTint(vec3 clip) {
     if (textureLod(shadowtex0, s.xy, 0.0).r + 0.00005 < s.z && textureLod(shadowtex1, s.xy, 0.0).r + 0.00005 >= s.z) {
         vec4 c = textureLod(shadowcolor0, s.xy, 0.0);
         vec3 g = toLinear(c.rgb);
+#if DETAIL_MODE > 0
+        float chroma = max(g.r,max(g.g,g.b)) - min(g.r,min(g.g,g.b));
+        vec3 dye = g / max(0.08,max(g.r,max(g.g,g.b)));
+        // Use the projected pane edges to concentrate transmitted colour.
+        vec2 texel = vec2(1.5/float(shadowMapResolution), 0.0);
+        vec3 sides = textureLod(shadowcolor0, s.xy+texel, 0.0).rgb + textureLod(shadowcolor0, s.xy-texel, 0.0).rgb
+                   + textureLod(shadowcolor0, s.xy+texel.yx, 0.0).rgb + textureLod(shadowcolor0, s.xy-texel.yx, 0.0).rgb;
+        float focus = sat(length(c.rgb-0.25*sides)*2.0)*0.55*smoothstep(0.04,0.24,chroma);
+        return mix(vec3(0.94), dye * (1.0+focus), sat(c.a*1.65 + 0.45*chroma));
+#else
         return mix(vec3(0.94), g / max(max(g.r, max(g.g, g.b)), 0.05), sat(c.a * 1.5));
+#endif
     }
 #endif
     return vec3(1.0);

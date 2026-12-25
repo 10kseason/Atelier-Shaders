@@ -64,7 +64,7 @@ float lampShadow(vec3 view, vec3 nView, vec3 dirView, float dither, float reach)
     return 1.0 - 0.80 * hit * (1.0 - smoothstep(24.0, 44.0, length(view)));
 }
 #if LAMP_RAYS == 1
-// Resolve close, competing lamps separately. Only the Photo preset pays for the local search.
+// Resolve close, competing lamps separately. The highest quality presets use area samples.
 // Preserve the propagated field as fill light where an emitter is occluded.
 vec3 localVisibility(vec3 grid, vec3 n, vec3 view, float dither) {
     vec3 o = grid + n * 0.045;
@@ -75,18 +75,32 @@ vec3 localVisibility(vec3 grid, vec3 n, vec3 view, float dither) {
     for (int y = -2; y <= 2; ++y) for (int z = -2; z <= 2; ++z) for (int x = -2; x <= 2; ++x) {
         ivec3 cell = centre + ivec3(x, y, z);
         uint v = texelFetch(voxelTex, cell, 0).r;
-        if (voxLevel(v) == 0u) continue;
+        if (voxLevel(v) == 0u || voxLava(v)) continue;
         vec3 delta = vec3(cell) + 0.5 - o;
         float r = length(delta);
         if (r < 0.15 || r > 2.5 || dot(n, delta) <= 0.0) continue;
         vec3 dir = delta / r;
         vec3 flux = lampHue(voxKind(v)) * pow(LAMP_FALL, 15.0 - float(voxLevel(v)))
                   * (1.0 - smoothstep(1.7, 2.5, r)) * sat(dot(dir, n)) / (0.4 + r * r);
+#if DETAIL_MODE > 0
+        vec3 visibility = vec3(0.0);
+        for (int sampleId=0; sampleId<4; ++sampleId) {
+            float angle = (float(sampleId)+dither) * 1.570796;
+            vec3 axis = abs(dir.y)<0.95 ? vec3(0,1,0) : vec3(1,0,0);
+            vec3 u = normalize(cross(axis,dir)), b = cross(dir,u);
+            vec3 ray = normalize(delta + (u*cos(angle)+b*sin(angle)) * (voxPartial(v)?0.13:0.36));
+            Hit occ = walk(o,ray,8,dither);
+            bool blocked = occ.solid && occ.t < r && ivec3(floor(o + ray * occ.t - occ.n*0.001)) != cell;
+            visibility += 0.25 * occ.tint * (blocked ? 0.16 : 1.0);
+        }
+        if (r > 0.68) visibility *= lampShadow(view, mat3(gbufferModelView)*n, mat3(gbufferModelView)*dir, dither, min(r-0.55,1.9));
+#else
         Hit occ = walk(o, dir, 8, dither);
         vec3 visibility = occ.tint;
         if (occ.solid && ivec3(floor(o + dir * occ.t - occ.n * 0.001)) != cell) visibility *= 0.16;
         else if (r > 0.68) visibility *= lampShadow(view, mat3(gbufferModelView) * n,
                                                    mat3(gbufferModelView) * dir, dither, min(r - 0.55, 1.9));
+#endif
         total += flux;
         seen += visibility * flux;
         if (++count == 6) return seen / total;
@@ -125,6 +139,22 @@ float waterAbove(vec3 g) {
     }
     return -1.0;
 }
+#if DETAIL_MODE > 0
+// Refract parallel rays through neighbouring wave normals. A smaller projected
+// surface patch concentrates more light on the submerged receiver.
+vec2 poolRay(vec2 p, vec3 light, float depth) {
+    float t = frameTimeCounter;
+    vec2 n = vec2(cloudy(p*1.9+vec2(t*0.3,-t*0.52)),cloudy(p*0.9-vec2(t*0.45,t*0.22)))-0.5;
+    vec3 r = refract(-light,normalize(vec3(n.x*0.37,1.0,n.y*0.37)),0.75);
+    return p + r.xz*min(depth,5.0)/max(0.30,-r.y);
+}
+float focusPool(vec2 p, vec3 light, float depth) {
+    vec2 a=poolRay(p,light,depth), x=poolRay(p+vec2(0.065,0),light,depth)-a;
+    vec2 y=poolRay(p+vec2(0,0.065),light,depth)-a;
+    float area=abs(x.x*y.y-x.y*y.x)/0.004225;
+    return smoothstep(0.0,0.2,light.y)*clamp(1.0/max(area,0.26)-0.95,0.0,2.2);
+}
+#endif
 float caustic(vec2 p) {
     float t = frameTimeCounter * 0.55;
     p += 0.35 * (vec2(cloudy(p * 1.1 + t), cloudy(p * 1.1 - t + 31.0)) - 0.5);
@@ -174,7 +204,7 @@ void main() {
     if (foliage) diffuse = diffuse * 0.62 + 0.26;
     vec3 traced = hand ? ambient * sq(data.y) * (0.66 + 0.34 * n.y) : tracedLight(n, dist);
     traced *= 1.0 + 0.55 * dot(rn - n, vec3(0.0, 1.0, 0.0)) + 0.35 * dot(rn - n, L);
-    vec3 grid = toGrid(player), lampDir = lampSlope(grid + n * 0.6);
+    vec3 grid = toGrid(player), lampDir = lampSlope(grid + n * 0.6, data.x);
     vec3 lamps = lampAt(player, n, data.x);
     float turn = 1.0;
     if (dot(lampDir, lampDir) > 0.5) turn = sat((0.55 + 0.45 * dot(rn, lampDir)) / max(0.55 + 0.45 * dot(n, lampDir), 0.3)) * (0.78 + 0.22 * dot(n, lampDir));
@@ -193,6 +223,9 @@ void main() {
     float deep = hand ? -1.0 : waterAbove(grid + n * 0.03);
     if (deep > 0.0) {
         float k = caustic(player.xz + fract(cameraPosition.xz / 256.0) * 256.0 + L.xz / max(L.y, 0.25) * deep) * smoothstep(0.0, 0.35, deep) * exp(-deep * 0.22);
+#if DETAIL_MODE > 0
+        k += 0.53 * focusPool(mod(player.xz+cameraPosition.xz,256.0),L,deep)*exp(-0.17*deep);
+#endif
         sh *= 0.62 + 1.5 * k; lamps *= 0.8 + 0.9 * k; traced *= 0.85 + 0.6 * k;
     }
 #endif
@@ -232,6 +265,18 @@ void main() {
     }
     if (mat == M_SNOW && SNOW_GLITTER > 0.0) {
         vec3 g = vec3(1.0) * glitter(player + cameraPosition, n, dir, dist);
+#if DETAIL_MODE > 0
+        if (dist<14.0 && n.y>0.8) {
+            vec2 p = mod(player.xz+cameraPosition.xz,256.0)*48.0;
+            vec3 facet = hash33(vec3(floor(p),5.0));
+            vec3 micro = normalize(rn + (facet-0.5)*0.72);
+            float diamond = pow(sat(dot(reflect(dir,micro),L)),96.0);
+            float lamp = pow(sat(dot(reflect(dir,micro),lampDir)),72.0);
+            vec2 xy = abs(fract(p)-0.5);
+            float hexagon = 1.0-smoothstep(0.19,0.36,max(xy.y,dot(xy,vec2(0.866,0.5))));
+            c += (diamond*direct*sh + lamp*lamps) * hexagon * SNOW_GLITTER * (1.0-smoothstep(4.0,14.0,dist))*0.90;
+        }
+#endif
         float night = nightAmount(sun.y);
         c += g * SNOW_GLITTER * (direct * sh * (3.0 + 16.0 * night) + lamps * 0.9);
         float graze = pow(1.0 - sat(-dot(dir, n)), 4.0);

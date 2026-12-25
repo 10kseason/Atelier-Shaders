@@ -88,6 +88,16 @@ void main() {
         if (edge > 0.0 && outdoorLight > 0.02 && (GROUND_MIST == 1 || snowing > 0.02)) h = floorHeight(g);
         float wet = steam(w);
         float d = mistDensity(w, h, outdoorLight * edge) + gust(w, snowing * outdoorLight * edge, h) + wet;
+#if DETAIL_MODE > 0 && CLOUDS > 0
+        // A valley inversion below high viewpoints, limited by scene depth.
+        if (cameraPosition.y > 119.0 && abs(w.y-112.0)<21.0) {
+            vec2 air = w.xz * 0.016 + vec2(frameTimeCounter*0.016,0.0);
+            float billow = cloudy(air)*0.70 + cloudy(air*3.4)*0.30;
+            float altitude = w.y - 104.0 - 14.0 * billow;
+            d += 0.16 * MIST_I * exp(-sq(altitude/5.8)) * smoothstep(119.0,150.0,cameraPosition.y)
+               * smoothstep(0.21,0.63,billow) * (1.0-smoothstep(118.0,150.0,t));
+        }
+#endif
 #if LIGHTSHAFTS > 0
         vec3 sc = shadowClip(p) - vec3(0.0, 0.0, 0.0002);
         vec3 s = mix(vec3(shadowTap(sc)) * shadowTint(sc), vec3(1.0), shadowEdge(p));
@@ -99,6 +109,7 @@ void main() {
         float open = mix(s.g * 0.6 + 0.4 * outdoorLight, 1.0, smoothstep(8.0, 40.0, t));
         float a = 1.0 - exp(-d * dt);
         vec3 lanterns = vec3(0.0);
+        // Only the RGB field is safe here. Lava haze is added after upsampling at visible pixels.
         if (edge > 0.0) lanterns = lampCurve(lampFetch(g)) * edge * (0.40 + 0.18 * wet + 0.10 * rainStrength) * LAMP_MIST * (1.0 + 2.2 * snowing);
         float thin = 1.0 - exp(-0.0011 * LAMP_MIST * dt * (0.4 + 0.6 * nightAmount(sun.y)));       // a trace of haze so lamps bloom in clear air
         sum += lanterns * thin * trans;

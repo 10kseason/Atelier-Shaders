@@ -56,6 +56,18 @@ void main() {
                     Hit second = walk(origin, ray, 18, seed.y);
                     if (second.solid) {
                         vec3 incoming = landed(second, origin + ray * second.t, L, direct, ambient, open);
+#if DETAIL_MODE > 0
+                        if (voxLevel(second.v) == 0u && i == 0) {
+                            vec3 pos = origin + ray * second.t + second.n * 0.025;
+                            vec2 thirdSeed = noisePair(GI_RAYS + 7);
+                            vec3 dir3 = around(second.n, thirdSeed);
+                            Hit third = walk(pos, dir3, 14, thirdSeed.x);
+                            if (third.solid) {
+                                vec3 indirect = landed(third, pos + dir3 * third.t, L, direct, ambient, open);
+                                incoming += voxColor(second.v) * third.tint * min(indirect, vec3(3.0)) * 0.45;
+                            }
+                        }
+#endif
                         c += voxColor(h.v) * second.tint * min(incoming, vec3(3.0)) * (0.36 * float(GI_RAYS));
                     }
                 }

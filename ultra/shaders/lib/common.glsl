@@ -25,6 +25,8 @@ bool realSky() {
 }
 
 // Materials stored in colortex1.b
+#define BLOCK_LAVA 10028
+#define M_LAVA 12
 #define M_PLAIN 0
 #define M_WATER 1
 #define M_ICE 2

@@ -57,6 +57,9 @@ vec4 resolveMist(vec2 st, float z) {
     return textureLod(colortex4, st, 0.0);
 #endif
 }
+#if DETAIL_MODE > 0
+#include "/lib/water_optics.glsl"
+#endif
 void main() {
     vec3 c = texture(colortex0, uv).rgb;
     float depth = texture(depthtex0, uv).r;
@@ -76,10 +79,17 @@ void main() {
     float dither = ditherIGN(gl_FragCoord.xy);
     if (WATER_BEND > 0.0 && isEyeInWater == 0 && depth < 1.0 && depth > 0.56) {
         int medium = decodeMaterial(texelFetch(colortex1, ivec2(gl_FragCoord.xy), 0).b);
+#if DETAIL_MODE > 0
+        if (medium == M_WATER || medium == M_ONSEN || medium==M_ICE) {
+#else
         if (medium == M_WATER || medium == M_ONSEN) {
+#endif
             vec3 wave = octDecode(texture(colortex2, uv).xy);
             float back = texture(depthtex1, uv).r;
             float path = clamp(length(screenToView(uv, back)) - length(view), 0.0, 12.0);
+#if DETAIL_MODE > 0
+            if (dot(dir,wave)<0.0) c = throughSurface(c,view,dir,wave,medium,path);
+#else
             if (wave.y > 0.5 && path > 0.01) {
                 // Use the wave perturbation only. Reject foreground objects and neighbouring banks.
                 vec3 delta = refract(dir, wave, 0.75) - refract(dir, vec3(0.0, 1.0, 0.0), 0.75);
@@ -92,6 +102,7 @@ void main() {
                     c = mix(c, textureLod(colortex0, st, 0.0).rgb, edge * exp(-path * 0.20));
                 }
             }
+#endif
             if (medium == M_WATER) c *= exp(-vec3(0.145, 0.041, 0.018) * min(path, 5.0) * WATER_BEND);
         }
     }
@@ -108,6 +119,14 @@ void main() {
         float facing = sat(-dot(dir, n));
         float f0 = solid && surf > 0.0 ? min(surf, 0.9) : mat == M_ICE ? 0.13 : 0.025;
         float fres = f0 + (1.0 - f0) * sq(1.0 - rough) * pow(1.0 - facing, mat == M_ICE ? 3.6 : 5.0);
+#if DETAIL_MODE > 0
+        if (isEyeInWater==1 && (mat==M_WATER || mat==M_ONSEN)) {
+            // Water to air: total internal reflection below the critical cosine.
+            float tir = 1.0-smoothstep(0.647,0.674,facing);
+            fres = mix(fres,1.0,tir);
+            nd.z = mix(nd.z,0.99,tir);
+        }
+#endif
         vec3 alb = texelFetch(colortex13, px, 0).rgb; alb *= alb;
         if (solid && surf > 0.95) c += refl * mix(metalTint(alb), vec3(1.0), pow(1.0 - facing, 5.0) * (1.0 - rough)) * nd.z;
         else c = mix(c, refl * (mat == M_METAL ? alb / max(luma(alb), 0.05) * 0.8 + 0.2 : vec3(1.0)), fres * nd.z);
@@ -116,6 +135,9 @@ void main() {
     if (isEyeInWater == 1) {
         vec3 deep = (ambient * 0.35 + direct * 0.10) * vec3(0.10, 0.55, 0.62) * (0.2 + 0.8 * float(eyeBrightnessSmooth.y) / 240.0);
         c = mix(deep, c * vec3(0.55, 0.90, 0.95), exp(-dist * 0.075));
+#if DETAIL_MODE > 0
+        c += waterParticles(dir,dist,deep*1.8 + vec3(0.02,0.03,0.036));
+#endif
     } else if (isEyeInWater == 2) c = mix(vec3(1.3, 0.28, 0.03), c, exp(-dist * 1.4));
     else if (isEyeInWater == 3) c = mix(vec3(0.75, 0.86, 0.98) * (0.1 + luma(ambient)), c, exp(-dist * 1.2));
     else {
@@ -127,8 +149,30 @@ void main() {
             float border = smoothstep(0.72, 0.98, length(player.xz) / far);
             c = mix(c, haze, max(f, border));
         }
+#if DETAIL_MODE > 0 && CLOUDS > 0
+        // Beyond the local 150-block march use an analytic intersection with
+        // the same inversion, including downward views from very high peaks.
+        if (realSky() && cameraPosition.y>119.0 && dir.y < -0.015) {
+            float t = (111.0-cameraPosition.y)/dir.y;
+            if (t>118.0 && (depth>=1.0 || t<dist+10.0)) {
+                vec2 at = (cameraPosition.xz + dir.xz*t)*0.016 + vec2(frameTimeCounter*0.016,0.0);
+                float billow = cloudy(at)*0.70 + cloudy(at*3.4)*0.30;
+                float veil = smoothstep(0.21,0.63,billow) * smoothstep(118.0,150.0,t)
+                           * smoothstep(119.0,150.0,cameraPosition.y) * (1.0-smoothstep(550.0,1200.0,t));
+                if (depth<1.0) veil *= smoothstep(-8.0,9.0,dist-t);
+                c = mix(c,(ambient*0.78 + direct*0.18)*(0.54+0.88*billow),sat(veil*MIST_I*0.83));
+            }
+        }
+#endif
         vec4 mist = resolveMist(uv, depth);
         c = c * mist.a + mist.rgb;
+        // The depth-tested material is authoritative. Do this at full resolution so
+        // a coarse mist tap cannot spread light across a wall or a narrow opening.
+        if (realSky() && LAMP_MIST > 0.0 && depth < 1.0 && depth > 0.56 &&
+            decodeMaterial(texelFetch(colortex1, ivec2(gl_FragCoord.xy), 0).b) == M_LAVA) {
+            float glow = (1.0 - exp(-0.25 * dist)) * mist.a * LAMP_MIST * LAMP_I;
+            c += lampHue(1u) * 0.052 * glow;
+        }
         if (realSky()) c += motes(dir, dist, sun.y, direct, ambient);
         if (realSky()) c = flakes(c, dir, depth < 1.0 ? dist : 1e5, L, direct, ambient, texelFetch(colortex7, ivec2(0), 0).a * rainStrength * localWeather());
     }

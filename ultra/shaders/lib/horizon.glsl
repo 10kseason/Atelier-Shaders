@@ -2,6 +2,9 @@
 // Alpha carries visibility of the celestial disc, separate from precipitation in buffer 7.
 vec4 horizon(vec3 d, vec3 sun, vec3 direct, vec3 ambient, vec3 background, vec3 bodies, float liquid) {
     vec3 c = background + bodies;
+#if DETAIL_MODE > 0
+    c += winterOptics(d,sun);
+#endif
     float visible = 1.0;
     float dusk = SUNSET_I * duskAmount(sun.y) * (1.0 - rainStrength);
     float toward = sat(dot(d, sun));

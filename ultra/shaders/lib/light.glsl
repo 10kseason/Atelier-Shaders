@@ -23,18 +23,24 @@ float heldLight(vec3 player) {
     return 0.0;
 #endif
 }
+// The block light reaching this face is computed by the game, even where
+// the shadow mesh omitted buried walls. Never invent more lava light here.
+float lavaLimit(float lmx) {
+    return lmx > 0.01 ? pow(LAMP_FALL, 15.0 * (1.0 - sat(lmx))) : 0.0;
+}
 vec3 lampAt(vec3 player, vec3 n, float lmx) {
     vec3 g = toGrid(player);
     float e = gridEdge(g);
     vec3 flat_ = lampColor(max(lmx, heldLight(player)));
     if (e <= 0.0) return flat_;
-    return mix(flat_, lampCurve(lampFetch(g + n * 0.55)) * flicker(), e);
+    return mix(flat_, lampCurve(surfaceLamp(g + n * 0.55, lavaLimit(lmx))) * flicker(), e);
 }
 // Direction the lamp light comes from, read from the slope of the light grid.
-vec3 lampSlope(vec3 g) {
+vec3 lampSlope(vec3 g, float lmx) {
+    float cap = lavaLimit(lmx);
     const vec2 e = vec2(1.0, 0.0);
     vec3 k = vec3(0.4, 0.4, 0.2);
-    vec3 s = vec3(dot(lampFetch(g + e.xyy) - lampFetch(g - e.xyy), k), dot(lampFetch(g + e.yxy) - lampFetch(g - e.yxy), k), dot(lampFetch(g + e.yyx) - lampFetch(g - e.yyx), k));
+    vec3 s = vec3(dot(surfaceLamp(g + e.xyy, cap) - surfaceLamp(g - e.xyy, cap), k), dot(surfaceLamp(g + e.yxy, cap) - surfaceLamp(g - e.yxy, cap), k), dot(surfaceLamp(g + e.yyx, cap) - surfaceLamp(g - e.yyx, cap), k));
     float l = length(s);
     return l > 1e-4 ? s / l : vec3(0.0);
 }

@@ -85,6 +85,13 @@ void main() {
     float open = smoothstep(0.25, 0.95, data.y);
     vec4 sky = skyMirror(r);
     vec3 refl = sky.rgb * (r.y > -0.1 ? 1.0 : 0.35) * open;
+#if DETAIL_MODE > 0
+    if (isEyeInWater==1 && (mat==M_WATER || mat==M_ONSEN) && r.y<0.0) {
+        // A returning underwater ray should fade into deep water if it misses the scene.
+        refl = (ambient + 0.18*direct) * vec3(0.035,0.18,0.23) * (0.25+0.75*open);
+        sky.a = 0.0;
+    }
+#endif
     float spec = sky.a * pow(sat(dot(r, L)), 420.0) * step(0.5, data.y);
   #ifdef RT_REFLECT
     vec3 grid = toGrid(player);
@@ -93,6 +100,16 @@ void main() {
         Hit h = walk(o, r, 96, 0.9);
         if (h.solid) {
             vec3 seen = landed(h, o + r * h.t, L, direct, ambient, open) * h.tint;
+#if DETAIL_MODE > 0
+            if (voxLevel(h.v) == 0u && (voxKind(h.v) == 4u || voxKind(h.v) == 5u)) {
+                vec3 start = o + r * h.t + h.n * 0.025, again = reflect(r, h.n);
+                Hit nextHit = walk(start, again, 40, dither);
+                vec3 echo = nextHit.solid ? landed(nextHit, start + again * nextHit.t, L, direct, ambient, open)
+                                         : skyMirror(again).rgb * open * smoothstep(-0.12, 0.08, again.y);
+                float amount = voxKind(h.v) == 4u ? 0.54 : 0.12;
+                seen = mix(seen, echo * h.tint * nextHit.tint, amount + (1.0 - amount) * pow(1.0 - sat(-dot(r,h.n)), 5.0));
+            }
+#endif
             refl = mix(refl, mix(seen, refl, 1.0 - exp(-h.t * 0.006)), gridEdge(grid));
             spec = 0.0;
         } else refl *= h.tint;
@@ -114,6 +131,12 @@ void main() {
             float expect = length(before);
             if (past.a > 0.0 && abs(past.a - expect) < 0.10 + expect * 0.03 && !any(isnan(past)) && !any(isinf(past))) {
                 float keep = smoothstep(0.08, 0.18, rough) * mix(0.70, 0.94, sat(rough * 2.2));
+#if DETAIL_MODE > 0
+                float speed = length((pu-uv)*vec2(viewWidth,viewHeight));
+                float delta = abs(luma(refl)-luma(past.rgb))/(0.16+luma(refl)+luma(past.rgb));
+                keep *= 1.0-0.74*smoothstep(0.28,0.85,delta)*smoothstep(0.4,9.0,speed);
+                if (length(cameraPosition-previousCameraPosition)>3.0) keep=0.0;
+#endif
                 refl = mix(refl, past.rgb, keep);
             }
         }

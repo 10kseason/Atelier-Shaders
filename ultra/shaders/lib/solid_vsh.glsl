@@ -25,6 +25,7 @@ void main() {
     mat = id >= 10001 && id <= 10011 ? id - 10000 : M_PLAIN;
     if (id == 10004) mat = M_SNOW + 1;
     glow = at_midBlock.w / 15.0;
+    if (id == BLOCK_LAVA) { mat = M_LAVA; glow = 1.0; }
     tileMid = mc_midTexCoord; tileHalf = abs(uv - mc_midTexCoord);
     player += sway(player, id, at_midBlock.xyz, lm.y);
     view.xyz = (gbufferModelView * vec4(player, 1.0)).xyz;
