@@ -4,6 +4,8 @@
 
 [울트라 1.5.1 ZIP 다운로드](https://github.com/10kseason/Atelier-Shaders/releases/download/Stable1.5.1/LunaAtelier-Shader-Ultra-1.5.1.zip) · [일반판 1.2 릴리스](https://github.com/10kseason/Atelier-Shaders/releases/tag/stable1.2)
 
+[울트라 호환 텍스처팩 Vanilla128 PBR full-v3 다운로드](https://github.com/10kseason/Atelier-Shaders/releases/download/Stable1.5.1/Vanilla128-PBR-full-v3.zip) · 선택 설치 · `resourcepacks` 폴더
+
 ## 울트라 1.5.1
 
 **지하 용암의 붉은 안개가 벽이나 지면 너머로 새는 문제를 수정했습니다.** 용암과 다른 광원의 빛을 분리해, 화면에 보이는 용암 표면에만 안개를 더합니다. 등불과 모닥불의 안개는 그대로 유지됩니다.
@@ -73,14 +75,22 @@
 
 ### LabPBR 텍스처팩
 
+**Vanilla128 PBR full-v3**는 울트라와 함께 사용할 수 있는 128×128 리소스팩입니다. Minecraft Java 26.4.1용으로 제작했으며 팩 형식은 104입니다. 마인크래프트 기본 텍스처 348종과 루나의 아틀리에 모드용 68종을 담았습니다. 392종에는 LabPBR 1.3 노멀·스페큘러 맵이 있고, 유리와 발광 소재 등 24종에는 색상 텍스처만 있습니다.
+
+울트라 1.5.1의 지형 셰이더로 392종의 거칠기 값을 확인했습니다. 실제 게임에서의 조합과 성능은 아직 확인하지 않았습니다.
+
 울트라는 [LabPBR](https://shaderlabs.org/wiki/LabPBR_Material_Standard) 텍스처팩의 재질 정보를 읽습니다. [SPBR](https://modrinth.com/resourcepack/spbr) 23.1로 확인했습니다. 재질 정보가 없는 블록은 그림의 명암으로 요철을 만듭니다. 1.2부터 몹, 갑옷, 손에 든 아이템의 재질도 읽습니다. 텍스처팩이 없어도 철, 금, 구리, 다이아몬드, 네더라이트 장비에는 주변이 비칩니다.
 
 ## 설치
 
-1. 위 링크에서 원하는 ZIP을 받습니다. 소스에서 직접 만들려면 `python tools/pack.py`를 실행하고 `dist/`를 확인하세요.
-2. zip을 풀지 말고 게임 폴더의 `shaderpacks`에 넣습니다.
-3. 비디오 설정에서 그래픽 API를 OpenGL로 바꿉니다. Iris는 Vulkan에서 동작하지 않습니다.
-4. 셰이더 팩 목록에서 골라 적용합니다.
+ZIP은 압축을 풀지 않고 게임 폴더에 넣습니다. 울트라만 사용해도 됩니다.
+
+| 다운로드 | 넣을 폴더 | 게임에서 적용하는 방법 |
+|---|---|---|
+| [울트라 1.5.1](https://github.com/10kseason/Atelier-Shaders/releases/download/Stable1.5.1/LunaAtelier-Shader-Ultra-1.5.1.zip) 또는 [일반판 1.2](https://github.com/10kseason/Atelier-Shaders/releases/tag/stable1.2) | `shaderpacks` | 그래픽 API를 OpenGL로 설정한 뒤 Iris 셰이더 팩 목록에서 선택 |
+| [Vanilla128 PBR full-v3](https://github.com/10kseason/Atelier-Shaders/releases/download/Stable1.5.1/Vanilla128-PBR-full-v3.zip) (선택) | `resourcepacks` | 설정 → 리소스 팩에서 활성화한 뒤 울트라 셰이더 설정 → 재질 → 텍스처팩 재질 읽기 켜기 |
+
+셰이더를 소스에서 직접 만들려면 `python tools/pack.py`를 실행하고 `dist/`를 확인하세요. Vanilla128 PBR은 릴리스에서 별도로 받습니다.
 
 이전 버전의 확인 환경은 Minecraft 26.4.1, Iris 1.12.5, Sodium 0.9.4입니다. 울트라 1.5.1은 셰이더 컴파일과 OpenGL 렌더링 검사를 통과했습니다. 게임 내 호환성과 프레임은 아직 확인하지 않았습니다. 설정 메뉴는 한국어와 영어를 지원합니다.
 
