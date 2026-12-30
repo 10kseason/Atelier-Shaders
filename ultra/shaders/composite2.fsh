@@ -7,7 +7,7 @@
 #include "/lib/light.glsl"
 #include "/lib/flakes.glsl"
 #include "/lib/motes.glsl"
-uniform sampler2D colortex0, colortex1, colortex2, colortex4, colortex7, colortex12, colortex13, colortex14, depthtex0, depthtex1;
+uniform sampler2D colortex0, colortex1, colortex2, colortex4, colortex7, colortex12, colortex13, colortex14, colortex15, depthtex0, depthtex1;
 #include "/lib/local.glsl"
 in vec2 uv;
 flat in vec3 sun, L, direct, ambient;
@@ -57,11 +57,40 @@ vec4 resolveMist(vec2 st, float z) {
     return textureLod(colortex4, st, 0.0);
 #endif
 }
+#if FX_ON
+#include "/lib/fx.glsl"
+#include "/lib/fx_noise.glsl"
+#include "/lib/fx_light.glsl"
+#define FX_ICE_SHADE
+#include "/lib/fx_ice.glsl"
+#include "/lib/fx_air.glsl"
+uniform usampler2D fxMatter;
+#define FX_PIECE_SHADE
+#include "/lib/fx_pieces.glsl"
+#endif
+#if FX_SMOKE > 0
+// Half-size smoke, weighted towards samples at this pixel's depth so edges in front of it stay clean.
+vec4 resolveSmoke(vec2 st, float z) {
+    ivec2 size = textureSize(colortex15, 0);
+    vec2 pixel = st * vec2(size) - 0.5;
+    float ref = min(150.0, abs(screenToView(st, z).z)), weights = 0.0;
+    vec4 sum = vec4(0.0);
+    for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) {                  // nine taps hide the march's dither pattern
+        ivec2 q = clamp(ivec2(floor(pixel + 0.5)) + ivec2(x, y), ivec2(0), size - 1);
+        vec2 at = (vec2(q) + 0.5) / vec2(size), away = abs(pixel - vec2(q));
+        float other = min(150.0, abs(screenToView(at, textureLod(depthtex0, at, 0.0).r).z));
+        float weight = (max(1.5 - away.x, 0.0) * max(1.5 - away.y, 0.0) + 0.002) / (1.0 + sq((other - ref) / (0.24 + 0.055 * ref)));
+        sum += texelFetch(colortex15, q, 0) * weight; weights += weight;
+    }
+    return sum / max(weights, 1e-7);
+}
+#endif
 #if DETAIL_MODE > 0
 #include "/lib/water_optics.glsl"
 #endif
 void main() {
     vec3 c = texture(colortex0, uv).rgb;
+    float kept = 1.0;                                                              // 0 where a loose piece is drawn, so antialiasing can drop its trail
     float depth = texture(depthtex0, uv).r;
 #ifdef WINDOW_FX
     if (wetness > 0.02 && depth < 1.0 && decodeMaterial(texelFetch(colortex1, ivec2(gl_FragCoord.xy), 0).b) == M_GLASS) {      // drops bend the view behind the pane
@@ -76,6 +105,18 @@ void main() {
     vec3 view = screenToView(uv, depth), player = viewToPlayer(view);
     float dist = length(player);
     vec3 dir = normalize(viewDirToPlayer(view));
+#if FX_ON && FX_HAZE > 0
+    if (depth > 0.56 && isEyeInWater == 0) {                                       // the view shivers through hot air
+        float hot = fxHeatAlong(dir, dist), t = frameTimeCounter;
+        if (fxDesert() && rainStrength < 0.3 && dist < 400.0) hot += 0.30 * smoothstep(18.0, 60.0, dist) * smoothstep(0.10, 0.0, abs(dir.y)) * smoothstep(0.15, 0.5, sun.y);
+        if (hot > 0.01) {
+            vec2 at = vec2(atan(dir.z, dir.x), dir.y) * vec2(42.0, 30.0) - vec2(0.0, t * 2.1);
+            vec2 bend = vec2(cloudy(at + 3.0) + 0.5 * cloudy(at * 2.3 - t * 0.6), cloudy(at * 0.8 + 57.0) + 0.5 * cloudy(at * 1.9 + 31.0 + t * 0.5)) - 0.75;
+            vec2 st = uv + bend * vec2(0.55, 1.0) * 0.0105 * hot;
+            if (st == clamp(st, 0.0, 1.0) && length(screenToView(st, texture(depthtex0, st).r)) > dist * 0.8) c = texture(colortex0, st).rgb;
+        }
+    }
+#endif
     float dither = ditherIGN(gl_FragCoord.xy);
     if (WATER_BEND > 0.0 && isEyeInWater == 0 && depth < 1.0 && depth > 0.56) {
         int medium = decodeMaterial(texelFetch(colortex1, ivec2(gl_FragCoord.xy), 0).b);
@@ -176,6 +217,21 @@ void main() {
         if (realSky()) c += motes(dir, dist, sun.y, direct, ambient);
         if (realSky()) c = flakes(c, dir, depth < 1.0 ? dist : 1e5, L, direct, ambient, texelFetch(colortex7, ivec2(0), 0).a * rainStrength * localWeather());
     }
+#if FX_ON
+    if (depth > 0.56) {
+        vec3 player = viewToPlayer(screenToView(uv, depth));
+        float far2 = length(player);
+        FxIce ice = fxIceHit(player / far2, depth < 1.0 ? far2 : 1e5);
+        if (ice.hit) c = fxIceShade(ice, player / far2, c);
+        float t;
+        vec4 piece = fxPieceSeen(player / far2, min(ice.t, depth < 1.0 ? far2 : 1e5), ivec2(gl_FragCoord.xy), t);
+        c = mix(c, piece.rgb, piece.a);
+        if (piece.a > 0.25) kept = 0.0;
+    }
+#endif
+#if FX_SMOKE > 0
+    if (depth > 0.56) { vec4 smoke = resolveSmoke(uv, depth); c = c * smoke.a + smoke.rgb; }
+#endif
     c *= 1.0 - 0.96 * smoothstep(1.0, 5.0, dist) * max(blindness, darknessFactor);
-    outColor = vec4(max(c, 0.0), 1.0);
+    outColor = vec4(max(c, 0.0), kept);
 }

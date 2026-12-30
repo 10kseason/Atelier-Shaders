@@ -9,6 +9,9 @@ flat out float sunH;
 #if defined WATER || defined PARTICLE || defined WEATHER
 in vec2 mc_Entity;
 #endif
+#ifdef PARTICLE
+#include "/lib/fx_signal.glsl"
+#endif
 void main() {
     uv = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
     lm = sat((gl_TextureMatrix[1] * gl_MultiTexCoord1).xy * 33.05 / 32.0 - 1.05 / 32.0);
@@ -29,4 +32,7 @@ void main() {
     direct = directColor(sunH); ambient = ambientColor(sunH);
     gl_Position = gl_ProjectionMatrix * view;
     gl_Position.xy += jitterOffset() * gl_Position.w;
+#ifdef PARTICLE
+    if (fxSignal(gl_Color)) gl_Position = vec4(-2.0, -2.0, 2.0, 1.0);
+#endif
 }

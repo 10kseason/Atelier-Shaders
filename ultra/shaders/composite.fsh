@@ -7,10 +7,22 @@
 #include "/lib/voxel.glsl"
 uniform sampler2D depthtex0, colortex7;
 #include "/lib/local.glsl"
+#if FX_ON
+#define FX_MARCH
+#include "/lib/fx.glsl"
+#include "/lib/fx_light.glsl"
+#include "/lib/fx_noise.glsl"
+#include "/lib/fx_air.glsl"
+#if FX_SMOKE > 0
+#include "/lib/fx_smoke.glsl"
+#include "/lib/fx_ice.glsl"
+#endif
+#endif
 in vec2 uv;
 flat in vec3 sun, L, direct, ambient;
-/* RENDERTARGETS: 4 */
+/* RENDERTARGETS: 4,15 */
 layout(location = 0) out vec4 outMist;
+layout(location = 1) out vec4 outSmoke;
 // Estimate height above a surface locally. Ignore partial blocks and glass.
 float floorHeight(vec3 g) {
     ivec3 p = ivec3(floor(g));
@@ -61,7 +73,10 @@ void main() {
     vec3 player = viewToPlayer(screenToView(uv, depth));
     float dist = length(player);
     vec3 dir = player / max(dist, 1e-4);
-    outMist = vec4(0.0, 0.0, 0.0, 1.0);
+    outMist = outSmoke = vec4(0.0, 0.0, 0.0, 1.0);
+#if FX_SMOKE > 0
+    if (isEyeInWater == 0) outSmoke = fxSmoke(dir, fxIceHit(dir, depth < 1.0 ? dist : 1e5).t, ditherIGN(gl_FragCoord.xy + 17.0), sun, L, direct, ambient);
+#endif
     if (!realSky()) return;
     float reach = min(dist, 150.0);
     float snowing = texelFetch(colortex7, ivec2(0), 0).a * rainStrength * localWeather();
@@ -116,5 +131,8 @@ void main() {
         sum += (beam * s + sky * open + lanterns) * a * trans;
         trans *= 1.0 - a;
     }
+#if FX_ON
+    if (isEyeInWater == 0) { vec4 air = fxAir(dir, dist, dither, L, direct, ambient); sum = air.rgb + sum * air.a; trans *= air.a; }
+#endif
     outMist = vec4(sum, trans);
 }

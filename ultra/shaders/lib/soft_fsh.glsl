@@ -10,11 +10,22 @@ uniform sampler2D gtexture, depthtex1;
 uniform sampler2D colortex7;
 #include "/lib/local.glsl"
 #include "/lib/ice.glsl"
+#if FX_ON
+#include "/lib/fx.glsl"
+#include "/lib/fx_rings.glsl"
+#endif
+#if FX_SMOKE > 0 && FX_SHADOW > 0
+#include "/lib/fx_noise.glsl"
+#include "/lib/fx_smoke.glsl"
+#endif
 #endif
 uniform float alphaTestRef;
 uniform vec4 entityColor;
 #if defined WEATHER && !defined MC_OS_MAC
 layout(rgba16f) uniform writeonly image2D colorimg8;
+#if FX_ON
+layout(r32ui) uniform writeonly uimage2D fxStateImg;
+#endif
 #endif
 in vec2 uv, lm;
 in vec4 tint;
@@ -58,6 +69,9 @@ void main() {
                 wn = normalize(wn + vec3(q.x, 0.0, q.y) * 0.16);
             }
   #endif
+  #if FX_ON && FX_RINGS > 0
+            if (length(player) < 30.0) { vec2 q = fxRings(player); wn = normalize(wn + vec3(q.x, 0.0, q.y) * 0.95 * (1.0 - smoothstep(18.0, 30.0, length(player)))); }
+  #endif
         }
         if (spring) {
             m = M_ONSEN;
@@ -77,6 +91,12 @@ void main() {
             rim = max(rim,shoreline*froth*smoothstep(0.29,0.57,surf));
         }
 #endif
+        if (!spring && abs(n.y) < 0.35 && isEyeInWater == 0) {                       // falling water: torn strands running down
+            float s = abs(n.x) > abs(n.z) ? w.z : w.x, fall = frameTimeCounter * 4.2;
+            float strand = cloudy(vec2(s * 5.0, w.y * 0.55 + fall * 0.55)) * 0.6 + cloudy(vec2(s * 13.0 + 7.0, w.y * 1.3 + fall * 1.3)) * 0.4;
+            rim = max(rim, smoothstep(0.46, 0.74, strand) * 0.95);
+            wn = normalize(n + vec3(n.z, 0.0, -n.x) * (strand - 0.5) * 0.9);
+        }
         albedo = mix(albedo, vec3(0.80, 0.90, 0.95), rim * 0.55);
         c.a = max(c.a, rim * 0.6);
         shine = 0.95;
@@ -142,6 +162,9 @@ void main() {
     }
     vec3 sh = shadowSoft(player, n, max(dot(n, L), 0.0), lm.y, dither);
     sh *= cloudShade(w, L, dither, 4);
+#if FX_SMOKE > 0 && FX_SHADOW > 0
+    sh *= fxCover(player, L).x;
+#endif
     vec3 lit = albedo * shadeSimple(n, player, lm, sh, 1.0, m == M_ONSEN ? M_SNOW : M_PLAIN, view, L, direct, ambient, sunH);
     if (m == M_ONSEN) lit = lit * 0.62 + albedo * lampAt(player, n, lm.x) * 0.10;
     outColor = vec4(lit, c.a);
@@ -154,6 +177,9 @@ void main() {
     bool snow = kind == 2;
     #ifndef MC_OS_MAC
     if (ivec2(gl_FragCoord.xy) % 4 == ivec2(0)) imageStore(colorimg8, ivec2(0), vec4(snow ? 1.0 : 0.0, float(frameCounter % 1024), 0.0, 0.0));
+    #if FX_ON
+    if (snow && ivec2(gl_FragCoord.xy) % 4 == ivec2(0)) imageStore(fxStateImg, ivec2(642, 0), uvec4(uint(frameCounter)));      // FX_SNOWY, read by the effects next frame
+    #endif
     #endif
     vec3 light = ambient * lm.y * 1.15 + direct * 0.5 * lm.y + lampAt(player, vec3(0.0), lm.x) * 0.75;
   #if SNOWFALL > 0

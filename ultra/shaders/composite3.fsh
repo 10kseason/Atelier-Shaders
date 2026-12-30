@@ -2,6 +2,13 @@
 // Temporal antialiasing. History is limited to the colours around each pixel.
 #include "/lib/common.glsl"
 uniform sampler2D colortex0, colortex3, depthtex0;
+#if FX_ON
+#include "/lib/fx.glsl"
+#include "/lib/fx_noise.glsl"
+#include "/lib/fx_smoke.glsl"
+#include "/lib/fx_sparks.glsl"
+#include "/lib/fx_shapes.glsl"
+#endif
 in vec2 uv;
 /* RENDERTARGETS: 0,3 */
 layout(location = 0) out vec4 outColor;
@@ -13,10 +20,12 @@ void main() {
 #ifdef TAA
     ivec2 px = ivec2(gl_FragCoord.xy), top = ivec2(viewWidth, viewHeight) - 1;
     vec3 c = squash(now), m1 = vec3(0.0), m2 = vec3(0.0), lo = vec3(9.0), hi = vec3(0.0);
-    float depth = 1.0; vec2 at = uv;
+    float depth = 1.0, loose = 0.0; vec2 at = uv;
     for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
         ivec2 q = clamp(px + ivec2(x, y), ivec2(0), top);
-        vec3 s = squash(texelFetch(colortex0, q, 0).rgb);
+        vec4 raw = texelFetch(colortex0, q, 0);
+        vec3 s = squash(raw.rgb);
+        loose = max(loose, 1.0 - raw.a);
         m1 += s; m2 += s * s; lo = min(lo, s); hi = max(hi, s);
         float d = texelFetch(depthtex0, q, 0).r;
         if (d < depth) { depth = d; at = (vec2(q) + 0.5) / vec2(viewWidth, viewHeight); }
@@ -41,9 +50,18 @@ void main() {
 #endif
     }
     vec4 past = texture(colortex3, prev);
+#if FX_ON
+    // The history's sign tells where a loose piece was. Once it has moved on, nothing of it may stay behind.
+    float seen = texelFetch(colortex3, clamp(ivec2(prev * vec2(viewWidth, viewHeight)), ivec2(0), top), 0).a;
+    bool gone = seen < 0.0 && loose < 0.5;
+    if (loose > 0.5) past.a = abs(seen);
+#endif
     vec3 h = squash(max(past.rgb, 0.0));
     h = clamp(h, max(lo, m1 - dev * 1.35), min(hi, m1 + dev * 1.35));
     float keep = 0.90;
+#if FX_ON
+    if (gone) past.a = 0.0;
+#endif
     if (prev.x < 0.0 || prev.y < 0.0 || prev.x > 1.0 || prev.y > 1.0 || past.a < 0.5) keep = 0.0;
     vec2 speed = abs(prev - uv) * vec2(viewWidth, viewHeight);
     keep *= 1.0 - 0.25 * smoothstep(0.5, 12.0, length(speed));
@@ -64,5 +82,17 @@ void main() {
     outHistory = vec4(now,1.0+distanceNow);
 #else
     outHistory = vec4(now, 1.0);
+#endif
+#if FX_ON && defined TAA
+    if (texelFetch(colortex0, ivec2(gl_FragCoord.xy), 0).a < 0.5) outHistory.a = -outHistory.a;
+#endif
+#if FX_ON
+    float here = texture(depthtex0, uv).r;                                         // not kept in the history
+    vec3 there = viewToPlayer(screenToView(uv, here)), facing = normalize(cross(dFdx(there), dFdy(there)) + 1e-9);
+    if (here > 0.56 && fxLive() != 0u) {
+        float far2 = length(there);
+        outColor.rgb = fxShapes(outColor.rgb, there / far2, here < 1.0 ? far2 : 1e5, dot(facing, there) > 0.0 ? -facing : facing, ditherIGN(gl_FragCoord.xy));
+        outColor.rgb += fxSparkLight(ivec2(gl_FragCoord.xy), here < 1.0 ? far2 : 1e5);
+    }
 #endif
 }

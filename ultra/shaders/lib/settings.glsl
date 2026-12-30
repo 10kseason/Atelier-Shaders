@@ -70,6 +70,28 @@ const float voxelDistance = 128.0;
 #define SWAY // Leaves, grass, garlands and chimes
 #define VILLAGE_TOUCH // Hot spring water and shrine-path mist of the atelier map
 
+// Magic effects. The mod's /ateliermagic command sets them off. The demo needs no mod.
+#define FX_SPARKS 2048 // [0 1024 2048 4096]
+#define FX_SMOKE 28 // [0 16 28 44]
+#define FX_SHADOW 1 // [0 1]
+#define FX_LIGHT 1 // [0 1]
+#define FX_DEMO 0 // [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21]
+// These come by themselves wherever the place and the weather fit.
+#define FX_LEAVES 1 // [0 1 2]
+#define FX_BLIZZARD 1 // [0 1 2]
+#define FX_SPRAY 1 // [0 1]
+#define FX_EMBERS 1 // [0 1]
+#define FX_WHIRLS 1 // [0 1 2]
+#define FX_SAND 1 // [0 1]
+#define FX_SQUALL 1 // [0 1]
+#define FX_DRIPS 1 // [0 1]
+#define FX_VAPOUR 1 // [0 1]
+#define FX_SEEDS 1 // [0 1]
+#define FX_LIFE 1 // [0 1]
+#define FX_RINGS 1 // [0 1]
+#define FX_HAZE 1 // [0 1]
+#define FX_ON (FX_SPARKS > 0 || FX_SMOKE > 0)
+
 #define BLOOM_I 1.0 // [0.0 0.5 1.0 1.5 2.0]
 #define LENS_FLARE 1.0 // [0.0 0.5 1.0 1.5]
 #define TAA // Temporal antialiasing

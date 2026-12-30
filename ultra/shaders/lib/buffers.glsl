@@ -14,6 +14,7 @@ const int colortex11Format = RGBA16F;
 const int colortex12Format = RGBA16;
 const int colortex13Format = RGBA8;
 const int colortex14Format = RGBA16F;
+const int colortex15Format = RGBA16F;
 const int shadowcolor0Format = RGBA8;
 */
 const bool colortex3Clear = false;

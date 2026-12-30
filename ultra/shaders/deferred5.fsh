@@ -10,6 +10,14 @@
 #include "/lib/light.glsl"
 uniform sampler2D colortex0, colortex1, colortex2, colortex7, colortex10, colortex11, colortex12, depthtex0;
 #include "/lib/bounce.glsl"
+#if FX_ON
+#define FX_COLLIDE
+#include "/lib/fx.glsl"
+#include "/lib/fx_noise.glsl"
+#include "/lib/fx_light.glsl"
+#include "/lib/fx_smoke.glsl"
+uniform usampler2D fxShade;
+#endif
 in vec2 uv;
 flat in vec3 sun, L, direct, ambient;
 /* RENDERTARGETS: 0 */
@@ -182,6 +190,9 @@ void main() {
     vec3 albedo = texture(colortex0, uv).rgb, n = octDecode(nd.xy);
     int mat = decodeMaterial(data.b);
     bool hand = depth < 0.56;
+#if FX_ON
+    vec3 embers = hand ? vec3(0.0) : fxMarks(player, n, albedo);
+#endif
 
     float ao = mix(1.0, nd.w, 0.85);
     if (!hand) ao *= contactShade(view, mat3(gbufferModelView) * n, dither);
@@ -191,6 +202,15 @@ void main() {
     if (foliage) sh = shadowSoft(player, ndl < 0.0 ? -n : n, abs(ndl), data.y, dither);
     else if (ndl > -0.25 || mat == M_SNOW) sh = shadowSoft(player, n, max(ndl, 0.0), data.y, dither);
     if (!hand) sh *= cloudShade(player + cameraPosition, L, dither, 4);
+#if FX_SMOKE > 0 && FX_SHADOW > 0
+    // A share of the light that is left, like the clouds' share, so nothing is darkened twice.
+    vec2 smoke = hand ? vec2(1.0) : fxCover(player + n * 0.03, L);
+    sh *= smoke.x;
+#endif
+#if FX_ON && FX_SHADOW > 0
+    uint spot = texelFetch(fxShade, ivec2(gl_FragCoord.xy), 0).r;                 // rubble and leaves
+    if (spot != 0u && !hand && abs(exp2(float(65535u - (spot >> 16)) / 65535.0 * 9.0) - 1.0 - length(player)) < 0.12 + 0.02 * length(player)) sh *= 1.0 - float(spot & 255u) / 255.0;
+#endif
     float dist = length(player);
     vec4 rel = texelFetch(colortex12, ivec2(gl_FragCoord.xy), 0);
     vec2 surf = unpackSurface(rel.w);
@@ -204,6 +224,9 @@ void main() {
     if (foliage) diffuse = diffuse * 0.62 + 0.26;
     vec3 traced = hand ? ambient * sq(data.y) * (0.66 + 0.34 * n.y) : tracedLight(n, dist);
     traced *= 1.0 + 0.55 * dot(rn - n, vec3(0.0, 1.0, 0.0)) + 0.35 * dot(rn - n, L);
+#if FX_SMOKE > 0 && FX_SHADOW > 0
+    traced *= mix(1.0, smoke.y, 0.55);
+#endif
     vec3 grid = toGrid(player), lampDir = lampSlope(grid + n * 0.6, data.x);
     vec3 lamps = lampAt(player, n, data.x);
     float turn = 1.0;
@@ -247,7 +270,13 @@ void main() {
         scatter += lamps * vec3(0.21, 0.16, 0.12) * (1.0 - 0.45 * sat(dot(n, lampDir)));
         light += scatter * TRANSLUCENCE * ao;
     }
+#if FX_ON && FX_LIGHT > 0
+    light += fxGlow(player, hand ? normalize(-player) : n, dither) * (0.4 + 0.6 * ao);
+#endif
     vec3 c = albedo * light * (1.0 - 0.88 * data.a);
+#if FX_ON
+    c += embers;
+#endif
 #if REFLECTIONS > 0
     if (gear && hand) {                                                         // held tools: one mirror ray of their own
         vec3 r = reflect(dir, normalize(rn + (hash33(vec3(gl_FragCoord.xy, float(frameCounter % 64))) - 0.5) * min(rel.z, 0.35) * 0.10)), o = toGrid(vec3(0.0, -0.1, 0.0));
