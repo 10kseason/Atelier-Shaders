@@ -95,6 +95,7 @@ const float voxelDistance = 128.0;
 #define BLOOM_I 1.0 // [0.0 0.5 1.0 1.5 2.0]
 #define LENS_FLARE 1.0 // [0.0 0.5 1.0 1.5]
 #define TAA // Temporal antialiasing
+#define STILL_AA 0 // [0 1]
 #define SHARPEN 0.35 // [0.0 0.2 0.35 0.5 0.8]
 #define EXPOSURE 1.0 // [0.7 0.8 0.9 1.0 1.1 1.25 1.4]
 #define SATURATION 1.08 // [0.8 0.9 1.0 1.08 1.16 1.25]

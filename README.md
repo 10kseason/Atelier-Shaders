@@ -2,13 +2,17 @@
 
 설산의 크리스마스 마을을 위해 만든 Minecraft Java용 Iris 셰이더팩입니다. 일반판과 광선 추적을 넣은 울트라, 두 가지가 있습니다.
 
-## 울트라 1.5.1 FX test 5 · 공개 시험판
+## 울트라 1.5.1 FX test 5 fix 1 · 공개 시험판
 
-[FX test 5 ZIP 다운로드](https://github.com/10kseason/Atelier-Shaders/releases/download/Ultra-1.5.1-FX-test5/LunaAtelier-Shader-Ultra-1.5.1-FX-test5.zip) · 압축을 풀지 말고 `shaderpacks`에 넣은 뒤 Iris에서 이름이 `FX-test5`로 끝나는 팩을 고르세요.
+[FX test 5 fix 1 ZIP 다운로드](https://github.com/10kseason/Atelier-Shaders/releases/download/Ultra-1.5.1-FX-test5-fix1/LunaAtelier-Shader-Ultra-1.5.1-FX-test5-fix1.zip) · 압축을 풀지 말고 `shaderpacks`에 넣은 뒤 Iris에서 이름이 `FX-test5-fix1`로 끝나는 팩을 고르세요.
+
+**울트라 순한맛·맥스·사진 찍기**에서 시점을 멈췄을 때 윤곽선이 떨리는 현상을 줄였습니다. 카메라가 멈추면 픽셀 중앙에서 샘플을 읽고, 움직이면 기존 방식으로 전환합니다. 울트라의 기본 설정은 그대로입니다.
+
+**화면 → 정지 화면 안정화**에서 직접 켜거나 끌 수 있습니다. 계단 현상 제거(TAA)를 켰을 때 적용됩니다. 가느다란 선의 선명도는 [이전 시험판](https://github.com/10kseason/Atelier-Shaders/releases/tag/Ultra-1.5.1-FX-test5)과 다를 수 있습니다.
 
 셰이더 설정의 **자연 효과 (시험판)** 에서 낙엽, 홀씨, 물안개, 회오리바람 등을 켜거나 끌 수 있습니다. **마법 효과 (시험판)** 에서는 불티 수와 연기 품질, 효과 불빛을 조절할 수 있습니다.
 
-이 태그의 `ultra/`와 `tools/pack.py`는 FX test 5용입니다. 원본 ZIP의 안내문은 시험판을 만들 당시의 문구를 그대로 담고 있습니다. 게임 내 동작과 성능은 아직 확인하지 않았습니다.
+이 태그의 `ultra/`와 `tools/pack.py`는 FX test 5 fix 1용입니다. ZIP에는 공개 전 시험판 안내 문구가 남아 있습니다. OpenGL 합성 장면에서 정지 화면을 확인했으며, 실제 게임 내 동작과 성능은 아직 확인하지 않았습니다.
 
 ## 안정판 다운로드
 

@@ -21,16 +21,29 @@ void main() {
     ivec2 px = ivec2(gl_FragCoord.xy), top = ivec2(viewWidth, viewHeight) - 1;
     vec3 c = squash(now), m1 = vec3(0.0), m2 = vec3(0.0), lo = vec3(9.0), hi = vec3(0.0);
     float depth = 1.0, loose = 0.0; vec2 at = uv;
+#if STILL_AA == 1
+    vec2 slope = vec2(0.0);
+#endif
     for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
         ivec2 q = clamp(px + ivec2(x, y), ivec2(0), top);
         vec4 raw = texelFetch(colortex0, q, 0);
         vec3 s = squash(raw.rgb);
+#if STILL_AA == 1
+        if (x == 0 || y == 0) slope += vec2(x, y) * luma(s);
+#endif
         loose = max(loose, 1.0 - raw.a);
         m1 += s; m2 += s * s; lo = min(lo, s); hi = max(hi, s);
         float d = texelFetch(depthtex0, q, 0).r;
         if (d < depth) { depth = d; at = (vec2(q) + 0.5) / vec2(viewWidth, viewHeight); }
     }
     m1 /= 9.0; vec3 dev = sqrt(max(m2 / 9.0 - m1 * m1, 0.0));
+#if STILL_AA == 1
+    // With centered samples, soften only stair steps spanning both axes.
+    // Reuse the TAA neighborhood and leave straight edges and loose FX alone.
+    float still = 1.0 - cameraMotion();
+    float corner = min(abs(slope.x), abs(slope.y)) / max(0.05, luma(hi - lo));
+    if (loose < 0.5) c = mix(c, m1, 0.45 * smoothstep(0.3, 0.9, corner) * still);
+#endif
     vec2 prev = uv;
 #if DETAIL_MODE > 0
     float expected = 0.0;
@@ -72,6 +85,11 @@ void main() {
     float change = length(squash(max(past.rgb,0.0))-c);
     keep *= 1.0-0.76*smoothstep(0.07,0.32,change);
     if (keep<=0.0 || isnan(keep)) { keep=0.0; h=c; }
+#endif
+#if STILL_AA == 1
+    // Flush displaced edge samples when motion stops, retaining matching history for noise reduction.
+    float mismatch = smoothstep(0.025, 0.16, abs(luma(h - c)));
+    keep *= 1.0 - 0.65 * still * mismatch;
 #endif
     now = unsquash(mix(c, h, keep));
     if (any(isnan(now)) || any(isinf(now))) now = vec3(0.0);

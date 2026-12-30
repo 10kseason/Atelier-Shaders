@@ -3,7 +3,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKS = {"standard": "LunaAtelier-Shader-1.2.zip", "ultra": "LunaAtelier-Shader-Ultra-1.5.1-FX-test5.zip"}
+PACKS = {"standard": "LunaAtelier-Shader-1.2.zip", "ultra": "LunaAtelier-Shader-Ultra-1.5.1-FX-test5-fix1.zip"}
 
 out = ROOT / "dist"
 out.mkdir(exist_ok=True)
@@ -13,13 +13,17 @@ for folder, name in PACKS.items():
     files[Path("LICENSE.txt")] = ROOT / "LICENSE"
     stamp = (2026, 12, 30 if folder == "ultra" else 23, 0, 0, 0)
     with zipfile.ZipFile(out / name, "w", zipfile.ZIP_DEFLATED) as z:
-        # FX test 5 uses sorted file paths without separate directory entries.
+        # Match fix1's directory entries, order and ZIP metadata on all platforms.
         if folder == "ultra":
+            for directory in ("shaders/", "shaders/lang/", "shaders/lib/"):
+                info = zipfile.ZipInfo(directory, stamp)
+                info.create_system = 0
+                z.writestr(info, b"")
             files = dict(sorted(files.items(), key=lambda item: item[0].as_posix()))
         for path, f in files.items():
             info = zipfile.ZipInfo(path.as_posix(), stamp)
             if folder == "ultra":
-                info.create_system = 3  # Preserve the original ZIP's Unix metadata on Windows.
+                info.create_system = 0
             info.compress_type = zipfile.ZIP_DEFLATED
             z.writestr(info, f.read_bytes())
     print(name, len(files), "files")
