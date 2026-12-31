@@ -4,6 +4,9 @@
 uniform sampler2D gtexture;
 uniform sampler2D colortex7;
 #include "/lib/local.glsl"
+#if defined TERRAIN && defined PUDDLES && RAIN_POOLS == 1
+#include "/lib/pools.glsl"
+#endif
 uniform float alphaTestRef;
 uniform vec4 entityColor;
 uniform int blockEntityId, entityId;
@@ -154,7 +157,7 @@ void main() {
     vec3 n = normalize(gl_FrontFacing ? normal : -normal);
     if (mat == M_PLANT) n = vec3(0.0, 1.0, 0.0);
     int m = mat;
-    float shine = 0.0, emit = 0.0;
+    float shine = 0.0, emit = 0.0, seep = 0.0;
 #ifdef TERRAIN
     float peak = max(c.r, max(c.g, c.b)), low = min(c.r, min(c.g, c.b));
     if (mat == M_SNOW + 1) m = low > 0.72 ? M_SNOW : M_PLAIN;                   // the seasonal meadow turns to snow in winter
@@ -163,6 +166,9 @@ void main() {
         emit = warm * (0.35 + 0.65 * glow);
     }
     float smoothness = sm.r, porous = 0.5;
+#if SSS_MAP == 1
+    if (mapped && sm.b * 255.0 > 64.5) seep = sat((sm.b * 255.0 - 64.0) / 191.0);          // how much light comes through
+#endif
     if (mapped) {
         ao *= mix(1.0, nm.b, 0.85);
         float e = sm.a > 0.998 ? 0.0 : sm.a;                                     // 255 is reserved for "no light"
@@ -215,12 +221,28 @@ void main() {
     }
   #endif
   #ifdef PUDDLES
+#if RAIN_POOLS == 1
+    vec3 storedPool = vec3(0.0);
+    if (n.y > 0.9 && open > 0.0 && glow == 0.0 && m != M_ICE && m != M_SNOW &&
+        m != M_PLANT && m != M_LEAVES && m != M_METAL && m != M_GLASS)
+        storedPool = poolAt(player);
+    float pooled = storedPool.x * storedPool.z * localWeather();
+    if (max(damp,pooled) * (1.0 - snowing) > 0.01 && n.y > 0.9 && m != M_SNOW && m != M_PLANT && m != M_LEAVES) {
+#else
     if (damp * (1.0 - snowing) > 0.01 && n.y > 0.9 && m != M_SNOW && m != M_PLANT && m != M_LEAVES) {
+#endif
         float pool = cloudy(w.xz * 0.33) * 0.65 + cloudy(w.xz * 1.1 + 40.0) * 0.35;
         float wet = damp * (1.0 - snowing) * open;
         // As the water level falls the rim dries before the low points.
         float level = pool + 0.15 * hollow - (mapped ? 0.03 : 0.0) - 0.23 * (1.0 - wet);
         float puddle = smoothstep(0.43, 0.69, level) * smoothstep(0.0, 0.85, wet);
+#if RAIN_POOLS == 1
+        float retained = storedPool.x * (1.0 - snowing) * open * localWeather();
+        float contour = 0.65 * pool + 0.21 * hollow + 0.62 * retained - 0.12 * porous;
+        float coverage = smoothstep(0.46,0.62,contour) * smoothstep(0.02,0.32,retained);
+        puddle = mix(puddle, coverage, storedPool.z);
+        wet = max(wet, retained * storedPool.z);
+#endif
         albedo *= 1.0 - 0.42 * wet * (0.5 + 0.5 * puddle) * (mapped ? 0.55 + 0.9 * porous : 1.0);
         smoothness = mix(smoothness, 0.84, wet * 0.62 * (1.0 - 0.6 * porous));
         shine = max(shine, 0.34 * wet + 0.62 * puddle);
@@ -306,6 +328,15 @@ void main() {
         rough = mix(rough, 0.052, film);
         f0 = mix(f0, 0.058, film);
         shine = max(shine, 0.96 * film);
+#if defined PUDDLES && RAIN_POOLS == 1 && ENV_RESPONSE > 0
+        if (storedPool.y > 0.005) {
+            vec2 offset=fract(w.xz)-0.5;
+            float radius=length(offset);
+            float wave=sin(36.0*radius + 9.0*log(max(storedPool.y,0.005)));
+            vec2 slope=offset * (wave * film * storedPool.y * 0.16 * (1.0-smoothstep(0.32,0.50,radius)));
+            rn=normalize(rn+vec3(slope.x,0.0,slope.y));
+        }
+#endif
       #ifdef RAIN_RINGS
         if (rainStrength > 0.05 && metres < 36.0) {
             vec2 g = rainRings(w.xz) * rainStrength * film * (1.0 - smoothstep(18.0, 36.0, metres));
@@ -336,7 +367,7 @@ void main() {
     }
 #endif
     outRelief = vec4(octEncode(rn), rough, packSurface(f0, sunk));
-    outAlbedo = vec4(sqrt(albedo), 1.0);
+    outAlbedo = vec4(sqrt(albedo), 1.0 - seep);
     outColor = vec4(albedo, 1.0);
     outData = vec4(lm, encodeMaterial(m), emit);
     outNormal = vec4(octEncode(n), shine, ao);

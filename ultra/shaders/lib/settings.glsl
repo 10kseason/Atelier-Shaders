@@ -12,6 +12,13 @@ const float voxelDistance = 128.0;
 #define GI_STEPS 40 // [24 40 64]
 #define GI_I 1.0 // [0.6 0.8 1.0 1.25 1.5]
 #define GI_HISTORY 40 // [16 28 40 64]
+// Max. Every lamp, bounce and sky ray is followed instead of read from the light grid.
+#define PATH_TRACE 0 // [0 1]
+#define PT_RAYS 3 // [1 2 3 4 8]
+#define PT_BOUNCES 4 // [2 3 4 6 8]
+#define PT_STILL 2 // [1 2 4 8]
+#define PT_HOLD 256 // [64 128 256 512 1024 2000]
+#define LIGHT_SCALE 2 // [2 3 4]
 #define RT_REFLECT // Trace reflections beyond the screen
 #define PBR // Read normal and specular maps from the resource pack
 #define PARALLAX 1 // [0 1 2]
@@ -42,7 +49,12 @@ const float voxelDistance = 128.0;
 #define EXTRA_BOUNCE 0 // [0 1]
 #define LAMP_RAYS 0 // [0 1]
 
-#define CLOUDS 3 // [0 1 2 3]
+#define CLOUDS 3 // [0 1 2 3 4]
+#define CLOUD_SHAPE 0 // [0 1]
+#define CLOUD_STEPS 40 // [24 40 64]
+#define CLOUD_COVER 1.0 // [0.6 0.8 1.0 1.2 1.4]
+#define WATER_SIM 0 // [0 1]
+#define WAVE_I 1.0 // [0.5 0.75 1.0 1.5 2.0]
 #define AURORA_I 1.0 // [0.0 0.5 1.0 1.5 2.0]
 #define STARS_I 1.0 // [0.0 0.5 1.0 1.5]
 
@@ -70,9 +82,39 @@ const float voxelDistance = 128.0;
 #define SWAY // Leaves, grass, garlands and chimes
 #define VILLAGE_TOUCH // Hot spring water and shrine-path mist of the atelier map
 
+// Magic effects. The mod's /ateliermagic command sets them off. The demo needs no mod.
+#define FX_SPARKS 2048 // [0 1024 2048 4096]
+#define FX_SMOKE 28 // [0 16 28 44]
+#define FX_SHADOW 1 // [0 1]
+#define FX_LIGHT 1 // [0 1]
+#define FX_DEMO 0 // [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21]
+// These come by themselves wherever the place and the weather fit.
+#define FX_LEAVES 1 // [0 1 2]
+#define FX_BLIZZARD 1 // [0 1 2]
+#define FX_SPRAY 1 // [0 1]
+#define FX_EMBERS 1 // [0 1]
+#define FX_WHIRLS 1 // [0 1 2]
+#define FX_SAND 1 // [0 1]
+#define FX_SQUALL 1 // [0 1 2]
+#define FX_DRIPS 1 // [0 1]
+#define FX_VAPOUR 1 // [0 1]
+#define FX_SEEDS 1 // [0 1]
+#define FX_LIFE 1 // [0 1]
+#define FX_RINGS 1 // [0 1]
+#define FX_HAZE 1 // [0 1]
+// The pack's own textures. 0 goes back to patterns made from the game's noise.
+#define TEX_WATER 1 // [0 1]
+#define TEX_SMOKE 1 // [0 1]
+#define TEX_MARKS 1 // [0 1]
+#define FX_ON (FX_SPARKS > 0 || FX_SMOKE > 0)
+
 #define BLOOM_I 1.0 // [0.0 0.5 1.0 1.5 2.0]
 #define LENS_FLARE 1.0 // [0.0 0.5 1.0 1.5]
 #define TAA // Temporal antialiasing
+#define LUNA_SR 0 // [0 1 2 3 4]
+#define LUNA_FX 1 // [0 1 2]
+#define LUNA_SR_SHARP 0.35 // [0.0 0.15 0.25 0.35 0.5 0.65 0.8]
+#define STILL_AA 0 // [0 1]
 #define SHARPEN 0.35 // [0.0 0.2 0.35 0.5 0.8]
 #define EXPOSURE 1.0 // [0.7 0.8 0.9 1.0 1.1 1.25 1.4]
 #define SATURATION 1.08 // [0.8 0.9 1.0 1.08 1.16 1.25]
@@ -124,3 +166,19 @@ const int noiseTextureResolution = 256;
 #endif
 #ifdef GEAR_METAL
 #endif
+
+// Max. Grass, branches and cloth keep their own motion.
+#define GRASS_BEND 0 // [0 1]
+#define GRASS_RISE 7.0 // [2.0 4.0 7.0 12.0 25.0 60.0]
+#define LEAF_SPRING 0 // [0 1]
+#define LEAF_SWING 1.0 // [0.5 0.75 1.0 1.4 2.0]
+#define FLAG_CLOTH 0 // [0 1]
+#define FLAG_WIND 1.0 // [0.4 0.7 1.0 1.4 2.0]
+#define LEAF_ART 0 // [0 1]
+#define SSS_MAP 1 // [0 1]
+
+// Elements. Zero selects the corresponding Motion + LunaSR behaviour.
+#define PRISM_LIGHT 1 // [0 1 2]
+#define ENV_RESPONSE 1 // [0 1 2]
+#define EYE_ADAPT 1 // [0 1 2]
+#define RAIN_POOLS 1 // [0 1]

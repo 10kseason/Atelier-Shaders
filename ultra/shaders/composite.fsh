@@ -7,10 +7,27 @@
 #include "/lib/voxel.glsl"
 uniform sampler2D depthtex0, colortex7;
 #include "/lib/local.glsl"
+#if FX_ON
+#define FX_MARCH
+#include "/lib/fx.glsl"
+#include "/lib/fx_light.glsl"
+#include "/lib/fx_noise.glsl"
+#include "/lib/fx_air.glsl"
+#if FX_SMOKE > 0 && (LUNA_SR == 0 || LUNA_FX == 0)
+#include "/lib/fx_smoke.glsl"
+#include "/lib/fx_ice.glsl"
+#endif
+#endif
 in vec2 uv;
 flat in vec3 sun, L, direct, ambient;
-/* RENDERTARGETS: 4 */
+#if LUNA_SR > 0 && LUNA_FX > 0
+/* RENDERTARGETS: 15 */
 layout(location = 0) out vec4 outMist;
+#else
+/* RENDERTARGETS: 4,15 */
+layout(location = 0) out vec4 outMist;
+layout(location = 1) out vec4 outSmoke;
+#endif
 // Estimate height above a surface locally. Ignore partial blocks and glass.
 float floorHeight(vec3 g) {
     ivec3 p = ivec3(floor(g));
@@ -26,7 +43,15 @@ float mistDensity(vec3 w, float h, float exposure) {
 #if GROUND_MIST == 1
     low += (1.0 - smoothstep(0.1, 3.8, h)) * exposure * (0.35 + 1.4 * duskAmount(sun.y));
 #endif
+#if TEX_SMOKE == 1
+    // Banks of mist with clear gaps between them. The small lobes only near the eye, where the march can still find them.
+    vec3 q = vec3(w.x, w.y * 2.2, w.z) * 0.0115 + frameTimeCounter * vec3(0.0056, -0.0012, 0.0026);
+    float bank = packPuff(q).a, near = 1.0 - smoothstep(14.0, 44.0, length(w - cameraPosition));
+    if (near > 0.0) bank += near * 0.55 * (packPuff(q * 4.7 + 0.4).r - 0.5);
+    float drift = 0.45 + 1.20 * smoothstep(0.26, 0.80, bank);
+#else
     float drift = 0.55 + 0.9 * cloudy(w.xz * 0.045 + frameTimeCounter * vec2(0.022, 0.010) + w.y * 0.05);
+#endif
     float d = 0.0021 * low * drift;
     d *= 1.0 + 1.3 * duskAmount(sun.y) + 0.8 * nightAmount(sun.y) + 1.6 * rainStrength;
     d += 0.030 * shrineMist(w) * drift * drift;
@@ -40,8 +65,14 @@ float steam(vec3 w) {
     float h = w.y - 80.9;
     if (edge <= 0.0 || h < 0.0 || h > 9.0) return 0.0;
     float t = frameTimeCounter;
+#if TEX_SMOKE == 1
+    vec3 s = vec3(w.x + t * 0.28, w.y * 0.8 - t * 0.55, w.z);
+    vec4 roll = packPuff(s * 0.105), torn = packPuff(s * 0.31 + 0.2);
+    float n = 0.45 + 2.1 * (roll.r * 0.55 + mix(torn.r, torn.g, sat(h * 0.35)) * 0.45 - 0.5);
+#else
     vec2 s = w.xz + vec2(t * 0.28, 0.0) + 0.6 * vec2(cloudy(w.zy * 0.9 - t * 0.3), cloudy(w.xy * 0.9 - t * 0.35));
     float n = cloudy(s * 0.62 + vec2(0.0, -h * 0.5 + t * 0.42)) * 0.6 + cloudy(s * 1.7 + vec2(h * 0.9 - t * 0.8, 9.0)) * 0.4;
+#endif
     return smoothstep(0.42 + h * 0.045, 0.86, n) * edge * exp(-h * 0.30) * 0.62;
 #else
     return 0.0;
@@ -52,7 +83,11 @@ float gust(vec3 w, float snowing, float h) {
     if (snowing < 0.02 || SNOW_GUST <= 0.0 || h > 4.0) return 0.0;
     float t = frameTimeCounter;
     vec2 p = vec2(w.x * 0.16 - t * 0.85, w.z * 0.42 + 0.7 * sin(w.x * 0.07 - t * 0.4));
+#if TEX_SMOKE == 1
+    float n = 0.5 + 1.15 * (packPuff(vec3(p.x, h * 0.35, p.y) / 5.0).g * 0.55 + packPuff(vec3(p.x * 2.0 - t * 0.5, h * 0.8, p.y * 2.0) / 6.0).r * 0.45 - 0.5);
+#else
     float n = cloudy(p) * 0.6 + cloudy(p * vec2(2.3, 2.1) - vec2(t * 0.5, h * 0.4)) * 0.4;
+#endif
     float swell = 0.35 + 0.65 * smoothstep(0.35, 0.7, cloudy(vec2(t * 0.11 - w.x * 0.012, w.z * 0.012)));
     return smoothstep(0.46, 0.80, n) * exp(-h * 0.72) * (1.0 - smoothstep(2.0, 4.0, h)) * swell * snowing * SNOW_GUST * 0.050;
 }
@@ -61,7 +96,14 @@ void main() {
     vec3 player = viewToPlayer(screenToView(uv, depth));
     float dist = length(player);
     vec3 dir = player / max(dist, 1e-4);
+#if LUNA_SR > 0 && LUNA_FX > 0
     outMist = vec4(0.0, 0.0, 0.0, 1.0);
+#else
+    outMist = outSmoke = vec4(0.0, 0.0, 0.0, 1.0);
+#if FX_SMOKE > 0
+    if (isEyeInWater == 0) outSmoke = fxSmoke(dir, fxIceHit(dir, depth < 1.0 ? dist : 1e5).t, ditherIGN(gl_FragCoord.xy + 17.0), sun, L, direct, ambient);
+#endif
+#endif
     if (!realSky()) return;
     float reach = min(dist, 150.0);
     float snowing = texelFetch(colortex7, ivec2(0), 0).a * rainStrength * localWeather();
@@ -116,5 +158,8 @@ void main() {
         sum += (beam * s + sky * open + lanterns) * a * trans;
         trans *= 1.0 - a;
     }
+#if FX_ON
+    if (isEyeInWater == 0) { vec4 air = fxAir(dir, dist, dither, L, direct, ambient); sum = air.rgb + sum * air.a; trans *= air.a; }
+#endif
     outMist = vec4(sum, trans);
 }

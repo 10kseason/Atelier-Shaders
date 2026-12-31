@@ -1,11 +1,18 @@
 #version 430 compatibility
 #include "/lib/common.glsl"
 #include "/lib/tiles.glsl"
+#if defined AUTO_EXPOSURE && EYE_ADAPT > 0
+#include "/lib/eye.glsl"
+#endif
 const bool colortex0MipmapEnabled = true;
 uniform sampler2D colortex0;
 layout(rgba16f) uniform image2D colorimg8;
 in vec2 uv;
+#if LUNA_SR > 0 && LUNA_FX > 0
+/* RENDERTARGETS: 12 */
+#else
 /* RENDERTARGETS: 5 */
+#endif
 layout(location = 0) out vec4 outBloom;
 void main() {
     vec3 sum = vec3(0.0);
@@ -26,7 +33,11 @@ void main() {
 #endif
         }
     }
+#if LUNA_SR > 0 && LUNA_FX > 0
+    outBloom = vec4(packBloom(sum), 1.0);
+#else
     outBloom = vec4(sum, 1.0);
+#endif
 #ifdef AUTO_EXPOSURE
     if (ivec2(gl_FragCoord.xy) == ivec2(0)) {
         float total = 0.0, ws = 0.0;
@@ -35,15 +46,28 @@ void main() {
             float w = exp(-dot(k, k) * 5.0);
             total += log(clamp(luma(textureLod(colortex0, s, 6.0).rgb), 0.004, 12.0)) * w; ws += w;
         }
+#if EYE_ADAPT > 0
+        vec4 state = imageLoad(colorimg8,ivec2(1,0));
+        imageStore(colorimg8,ivec2(1,0),eyeStep(state,clamp(exp(total/ws),0.004,12.0),frameTime,frameCounter));
+#else
         float now = exp(total / ws), was = imageLoad(colorimg8, ivec2(1, 0)).r;
         if (!(was > 0.0) || was > 100.0) was = now;
 #if DETAIL_MODE > 0
         float stops = log2(max(now,0.004)/max(was,0.004));
         float rate = mix(0.48,stops>0.0?2.25:1.08,smoothstep(0.12,2.7,abs(stops)));
+#if PATH_TRACE == 1 && (LIGHT_SCALE > 2 || LUNA_SR > 0)
+        // Windows crossing the meter must not pump the whole room on slow frames.
+        // Cap the rate in stops per second and the jump after a single frame stall.
+        float dt = clamp(frameTime, 0.0, 0.06);
+        float delta = clamp(stops, -4.0, 4.0) * (1.0 - exp(-dt * rate));
+        float adapted = was * exp2(clamp(delta, -2.0 * dt, 2.0 * dt));
+#else
         float adapted = was*exp2(clamp(stops,-4.0,4.0)*(1.0-exp(-frameTime*rate)));
+#endif
         imageStore(colorimg8,ivec2(1,0),vec4(frameCounter<2 ? now : adapted));
 #else
         imageStore(colorimg8, ivec2(1, 0), vec4(mix(was, now, 1.0 - exp(-frameTime * (now > was ? 1.8 : 0.9)))));
+#endif
 #endif
     }
 #endif

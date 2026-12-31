@@ -27,3 +27,9 @@ R2 low discrepancy sequence            Martin Roberts  (Ultra)
 
 Ideas, implemented from scratch: shadow maps with percentage closer soft shadows, voxel ray marching,
 flood fill lighting, spatiotemporal denoising with edge-stopping filters, temporal antialiasing.
+
+Pictures in shaders/textures are computed by our own script (textures/make.py). The snow crystals follow
+Clifford Reiter's local cellular model for snow crystal growth, implemented from scratch.
+shaders/textures/foam.png: foam drawing made with Antigravity's image generator for this project, unrolled and ordered for shader use.
+shaders/textures/cumulus.dat: generated noise, made for this pack.
+shaders/textures/leaves.png: leaf drawings made with Antigravity's image generator for this project, cut out and ordered for shader use.

@@ -98,12 +98,39 @@ vec3 octDecode(vec2 e) {
     return normalize(n);
 }
 
+#if defined TAA && STILL_AA == 1
+// Fade in the sampling pattern as the view moves. All passes must use the
+// same offset for rasterization, depth reconstruction and refraction.
+float cameraMotion() {
+    vec3 turn = abs(gbufferModelView[0].xyz - gbufferPreviousModelView[0].xyz)
+              + abs(gbufferModelView[1].xyz - gbufferPreviousModelView[1].xyz)
+              + abs(gbufferModelView[2].xyz - gbufferPreviousModelView[2].xyz);
+    // Estimate translation at eight blocks and ignore tiny camera noise.
+    float pixels = 0.5 * viewHeight * abs(gbufferProjection[1][1])
+                 * max(length(turn), length(cameraPosition - previousCameraPosition) / 8.0);
+    return smoothstep(0.1, 1.5, pixels);
+}
+#endif
+// Bounce light is found on a smaller picture and fills in over the frames. shaders.properties sets the same sizes.
+ivec2 lightSize() { return ivec2(floor(vec2(viewWidth, viewHeight) / float(LIGHT_SCALE))); }
+#if PATH_TRACE == 1
+// True while nothing about the view changes, which lets a picture add up for as long as it likes.
+bool viewStill() {
+    vec4 d = vec4(0.0);
+    for (int i = 0; i < 4; i++) d = max(d, max(abs(gbufferModelView[i] - gbufferPreviousModelView[i]), abs(gbufferProjection[i] - gbufferPreviousProjection[i])));
+    return max(max(d.x, d.y), max(d.z, d.w)) < 1e-6 && all(lessThan(abs(cameraPosition - previousCameraPosition), vec3(1e-5)));
+}
+#endif
 vec2 jitterOffset() {
 #ifdef TAA
     int i = frameCounter % 8;
     const vec2 h[8] = vec2[8](vec2(0.5, 0.333), vec2(0.25, 0.667), vec2(0.75, 0.111), vec2(0.125, 0.444),
                               vec2(0.625, 0.778), vec2(0.375, 0.222), vec2(0.875, 0.556), vec2(0.0625, 0.889));
-    return (h[i] * 2.0 - 1.0) / vec2(viewWidth, viewHeight);
+    vec2 offset = (h[i] * 2.0 - 1.0) / vec2(viewWidth, viewHeight);
+#if STILL_AA == 1
+    offset *= cameraMotion();
+#endif
+    return offset;
 #else
     return vec2(0.0);
 #endif
@@ -140,3 +167,4 @@ float shrineMist(vec3 w) {
     return 0.0;
 #endif
 }
+#include "/lib/textures.glsl"

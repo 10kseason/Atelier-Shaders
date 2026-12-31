@@ -10,11 +10,22 @@ uniform sampler2D gtexture, depthtex1;
 uniform sampler2D colortex7;
 #include "/lib/local.glsl"
 #include "/lib/ice.glsl"
+#if FX_ON
+#include "/lib/fx.glsl"
+#include "/lib/fx_rings.glsl"
+#endif
+#if FX_SMOKE > 0 && FX_SHADOW > 0
+#include "/lib/fx_noise.glsl"
+#include "/lib/fx_smoke.glsl"
+#endif
 #endif
 uniform float alphaTestRef;
 uniform vec4 entityColor;
 #if defined WEATHER && !defined MC_OS_MAC
 layout(rgba16f) uniform writeonly image2D colorimg8;
+#if FX_ON
+layout(r32ui) uniform writeonly uimage2D fxStateImg;
+#endif
 #endif
 in vec2 uv, lm;
 in vec4 tint;
@@ -29,7 +40,14 @@ layout(location = 1) out vec4 outData;
 layout(location = 2) out vec4 outNormal;
 #endif
 
+#if defined WATER && WATER_SIM == 1
+#include "/lib/waves.glsl"
+uniform sampler2D foamTex;
+#endif
 float ripple(vec2 p) {
+#if TEX_WATER == 1
+    return packWaves(p, 1.0).z;
+#endif
     float t = frameTimeCounter;
     return cloudy(p * 0.9 + vec2(t * 0.45, t * 0.22)) * 0.55 + cloudy(p * 1.9 - vec2(t * 0.30, -t * 0.52)) * 0.30
          + cloudy(p * 4.3 + vec2(-t * 0.8, t * 0.6)) * 0.15;
@@ -43,20 +61,36 @@ void main() {
     int m = mat; float shine = 0.0;
     vec3 albedo = toLinear(c.rgb);
     vec3 wn = n;
+#if WATER_SIM == 1
+    float foamy = 0.0;
+    vec4 wave = vec4(0.0);                                                        // height, slope and foam of the simulated surface
+#endif
     if (mat == M_WATER) {
         float back = texelFetch(depthtex1, ivec2(gl_FragCoord.xy), 0).r;
         float thick = length(screenToView(gl_FragCoord.xy / vec2(viewWidth, viewHeight), back)) - length(player);
         thick = max(thick, 0.0);
         bool spring = inOnsen(w);
         if (n.y > 0.5) {
+#if TEX_WATER == 1
+            float metres = length(player);                                       // small waves go first where a pixel covers several of them
+            vec2 g = packWaves(w.xz, 1.0 - smoothstep(10.0, 60.0, metres * (1.0 + 0.10 / max(-view.y, 0.03)))).xy * (1.0 - 0.6 * smoothstep(40.0, 160.0, metres));
+#else
             float e = 0.12, h = ripple(w.xz);
             vec2 g = vec2(ripple(w.xz + vec2(e, 0.0)) - h, ripple(w.xz + vec2(0.0, e)) - h) / e;
+#endif
             wn = normalize(vec3(-g.x, 1.0 / (spring ? 0.09 : 0.14), -g.y));
+  #if WATER_SIM == 1
+            wave = waveAt(player, floor(w.y - 0.02) + 65.0);
+            wn = normalize(wn / wn.y - vec3(wave.y, 0.0, wave.z) * 2.6);
+  #endif
   #ifdef RAIN_RINGS
             if (rainStrength > 0.05 && lm.y > 0.88 && length(player) < 40.0) {
                 vec2 q = rainRings(w.xz) * rainStrength * localWeather() * (1.0 - texelFetch(colortex7, ivec2(0), 0).a) * (1.0 - smoothstep(20.0, 40.0, length(player)));
                 wn = normalize(wn + vec3(q.x, 0.0, q.y) * 0.16);
             }
+  #endif
+  #if FX_ON && FX_RINGS > 0
+            if (length(player) < 30.0) { vec2 q = fxRings(player); wn = normalize(wn + vec3(q.x, 0.0, q.y) * 0.95 * (1.0 - smoothstep(18.0, 30.0, length(player)))); }
   #endif
         }
         if (spring) {
@@ -69,7 +103,7 @@ void main() {
             c.a = 1.0 - exp(-thick * 0.55) * 0.82;
         }
         float rim = (1.0 - smoothstep(0.05, 0.34, thick)) * smoothstep(0.35, 0.6, ripple(w.xz * 1.7));
-#if DETAIL_MODE > 0
+#if DETAIL_MODE > 0 && WATER_SIM == 0
         if (!spring && n.y>0.5 && thick<0.85) {
             float surf = ripple(w.xz*2.4+frameTimeCounter*0.09);
             float shoreline = 1.0-smoothstep(0.08,0.52+0.22*surf,thick);
@@ -77,9 +111,35 @@ void main() {
             rim = max(rim,shoreline*froth*smoothstep(0.29,0.57,surf));
         }
 #endif
+        if (!spring && abs(n.y) < 0.35 && isEyeInWater == 0) {                       // falling water: torn strands running down
+            float s = abs(n.x) > abs(n.z) ? w.z : w.x, fall = frameTimeCounter * 4.2;
+            float strand = cloudy(vec2(s * 5.0, w.y * 0.55 + fall * 0.55)) * 0.6 + cloudy(vec2(s * 13.0 + 7.0, w.y * 1.3 + fall * 1.3)) * 0.4;
+            rim = max(rim, smoothstep(0.46, 0.74, strand) * 0.95);
+            wn = normalize(n + vec3(n.z, 0.0, -n.x) * (strand - 0.5) * 0.9);
+        }
+  #if WATER_SIM == 1
+        if (!spring) albedo = mix(albedo, vec3(0.10, 0.40, 0.42), sat(wave.x * 7.0) * 0.45);      // thin crests let more light through
+if (n.y > 0.5 && !spring) {
+            // Foam as drawn: thin nets where little is left, thick ones where it is fresh, and always a lip along the bank.
+            float metres = length(player), lip = (1.0 - smoothstep(0.04, 0.42 + 0.9 * abs(wave.x) * 4.0, thick)) * 0.62, much = sat(max(wave.a, lip));
+            if (much > 0.02) {
+                vec2 at = mod(w.xz, 4096.0) + wave.yz * 0.22;
+                at += 0.55 * (vec2(cloudy(at * 0.31), cloudy(at * 0.31 + 57.0)) - 0.5);   // bent a little, so the picture does not line up with itself
+                vec2 net = texture(foamTex, at / 3.1).rg;                             // the drawn foam, and the order in which it fills the water
+                float k = 0.80 * much, lace = smoothstep(0.92 - k, 1.08 - k, net.y) * (0.45 + 0.55 * net.x);
+                foamy = mix(lace, 0.30 * much, smoothstep(18.0, 44.0, metres)) * smoothstep(0.0, 0.2, much); foamy = sat(foamy * 1.35);
+            }
+        }
+  #endif
         albedo = mix(albedo, vec3(0.80, 0.90, 0.95), rim * 0.55);
         c.a = max(c.a, rim * 0.6);
+#if WATER_SIM == 1
+        albedo = mix(albedo, vec3(0.86, 0.93, 0.96), foamy); c.a = max(c.a, foamy * 0.88);
+#endif
         shine = 0.95;
+#if WATER_SIM == 1
+        shine *= 1.0 - 0.75 * foamy;
+#endif
         if (isEyeInWater == 1) { c.a = 0.35; shine = 0.3; }
     } else if (mat == M_ICE) {
         c.a = max(c.a, 0.78); shine = 0.84;
@@ -142,7 +202,13 @@ void main() {
     }
     vec3 sh = shadowSoft(player, n, max(dot(n, L), 0.0), lm.y, dither);
     sh *= cloudShade(w, L, dither, 4);
+#if FX_SMOKE > 0 && FX_SHADOW > 0
+    sh *= fxCover(player, L).x;
+#endif
     vec3 lit = albedo * shadeSimple(n, player, lm, sh, 1.0, m == M_ONSEN ? M_SNOW : M_PLAIN, view, L, direct, ambient, sunH);
+#if WATER_SIM == 1
+    if (mat == M_WATER) lit *= clamp(1.0 - dot(wave.yz, L.xz) * 2.6, 0.50, 1.8);     // slopes facing the light glow, the far sides darken
+#endif
     if (m == M_ONSEN) lit = lit * 0.62 + albedo * lampAt(player, n, lm.x) * 0.10;
     outColor = vec4(lit, c.a);
     outData = vec4(lm, encodeMaterial(m), 0.0);
@@ -154,6 +220,9 @@ void main() {
     bool snow = kind == 2;
     #ifndef MC_OS_MAC
     if (ivec2(gl_FragCoord.xy) % 4 == ivec2(0)) imageStore(colorimg8, ivec2(0), vec4(snow ? 1.0 : 0.0, float(frameCounter % 1024), 0.0, 0.0));
+    #if FX_ON
+    if (snow && ivec2(gl_FragCoord.xy) % 4 == ivec2(0)) imageStore(fxStateImg, ivec2(642, 0), uvec4(uint(frameCounter)));      // FX_SNOWY, read by the effects next frame
+    #endif
     #endif
     vec3 light = ambient * lm.y * 1.15 + direct * 0.5 * lm.y + lampAt(player, vec3(0.0), lm.x) * 0.75;
   #if SNOWFALL > 0

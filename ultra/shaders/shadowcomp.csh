@@ -12,6 +12,9 @@ const ivec3 workGroups = ivec3(32, 12, 32);
 #endif
 layout(rgba16f) uniform writeonly image3D lampImgA;
 layout(rgba16f) uniform writeonly image3D lampImgB;
+#if PATH_TRACE == 1
+layout(r32ui) uniform uimage3D lampListImg;                                      // see lib/path.glsl
+#endif
 bool even = (frameCounter & 1) == 0;
 vec4 before(ivec3 p) {
     if (frameCounter < 1 || any(lessThan(p, ivec3(0))) || any(greaterThanEqual(p, VOX))) return vec4(0.0);
@@ -24,6 +27,15 @@ void main() {
     vec3 c = vec3(0.0);
     float lava = 0.0;
     uint kind = voxKind(v);
+#if PATH_TRACE == 1
+    if (level > 0u) {
+        ivec3 cube = p / 16, in16 = p & 15;
+        uint i = imageAtomicAdd(lampListImg, ivec3(cube.x * 8, cube.y, cube.z * 8), 1u);
+        if (i >= 63u) i = uint(hash13(vec3(p) + float(frameCounter % 64)) * float(i + 1u));           // full: later ones take over at random
+        if (i < 63u) imageStore(lampListImg, ivec3(cube.x * 8 + int((i + 1u) & 7u), cube.y, cube.z * 8 + int((i + 1u) >> 3)),
+            uvec4(uint(in16.x | in16.y << 4 | in16.z << 8) | level << 12 | kind << 16 | (voxPartial(v) ? 0x80000u : 0u) | (voxLava(v) ? 0x100000u : 0u) | 0x200000u));
+    }
+#endif
     if (!full || level > 0u || kind == 1u || kind == 2u) {
         ivec3 q = p + ivec3(floor(cameraPosition)) - ivec3(floor(previousCameraPosition));
         vec4 a = vec4(0.0);

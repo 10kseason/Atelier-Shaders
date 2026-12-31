@@ -2,3 +2,5 @@
 README.ko.txt text eol=crlf
 ultra/README.ko.txt text eol=lf
 *.jpg binary
+*.png binary
+*.dat binary

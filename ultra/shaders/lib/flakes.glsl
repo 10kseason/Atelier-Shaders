@@ -19,6 +19,18 @@ vec3 flakes(vec3 c, vec3 dir, float dist, vec3 L, vec3 direct, vec3 ambient, flo
         float off = length(q - dir * along), blur = smoothstep(3.2, 0.8, along);
         float size = (0.009 + 0.012 * h.z) * (1.0 + 1.6 * blur) + along * 0.0009;
         float a = smoothstep(size, size * mix(0.55, 0.1, blur), off) * smoothstep(1.0, 0.55, abs(along - R) / S) * mix(0.85, 0.34, blur) * snowing;
+#if TEX_MARKS == 1
+        if (a > 0.0 || off < size * 1.9) {                                       // in focus, a flake is a crystal that slowly turns
+            float sharp = smoothstep(0.45, 0.15, blur) * smoothstep(5.5, 3.4, along);
+            if (sharp > 0.0) {
+                vec3 o = q - dir * along, x = normalize(cross(dir, vec3(0.0, 1.0, 0.001))), y = cross(x, dir);
+                float turn = h.y * 6.28 + t * (h.z - 0.5) * 1.6;
+                vec2 v = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * vec2(dot(o, x), dot(o, y)) / (size * 1.8);
+                v.y /= 0.55 + 0.45 * abs(sin(t * (0.5 + h.x) + h.y * 9.0));        // and tumbles
+                a = mix(a, packCrystal(v, h.y * 5.0) * 0.95 * smoothstep(1.0, 0.55, abs(along - R) / S) * snowing, sharp);
+            }
+        }
+#endif
         if (a < 0.004) continue;
         float sh = shadowTap(shadowClip(q) - vec3(0.0, 0.0, 0.0002));
         a *= max(sh, outside * smoothstep(9.0, 4.0, along)) * (underGlass(q + cameraPosition) ? 0.0 : 1.0);

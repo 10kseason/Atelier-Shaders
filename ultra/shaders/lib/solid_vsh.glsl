@@ -25,9 +25,13 @@ void main() {
     mat = id >= 10001 && id <= 10011 ? id - 10000 : M_PLAIN;
     if (id == 10004) mat = M_SNOW + 1;
     glow = at_midBlock.w / 15.0;
+#if GRASS_BEND == 1
+    if (id == BLOCK_TALL || id == BLOCK_TALLER) mat = M_PLANT;
+#endif
     if (id == BLOCK_LAVA) { mat = M_LAVA; glow = 1.0; }
     tileMid = mc_midTexCoord; tileHalf = abs(uv - mc_midTexCoord);
-    player += sway(player, id, at_midBlock.xyz, lm.y);
+    if (id == BLOCK_FLAG) { if (flagMove(player, at_midBlock.xyz, normal)) mat = M_HANGING; }
+    else player += sway(player, id, at_midBlock.xyz, lm.y);
     view.xyz = (gbufferModelView * vec4(player, 1.0)).xyz;
 #endif
     gl_Position = gl_ProjectionMatrix * view;

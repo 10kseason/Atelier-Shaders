@@ -18,6 +18,24 @@ float shadowTap(vec3 clip) {
 }
 float shadowEdge(vec3 player) { return smoothstep(shadowDistance * 0.80, shadowDistance * 0.97, length(player.xz)); }
 // Light that crossed coloured glass on its way.
+#if defined SHADOWS && defined PRISM_RECEIVER && PRISM_LIGHT > 0
+// Refract only transmitted light. The pane footprint from the two shadow
+// depths rejects solid walls, and a uniform pane interior stays neutral.
+vec3 prismSun(vec3 base, vec3 s, float surfaceDepth) {
+    float daytime = smoothstep(0.04,0.28,viewDirToPlayer(sunPosition).y /
+                               max(length(sunPosition),1e-4)) * (1.0-rainStrength);
+    if (daytime<=0.0) return base;
+    float travel=(s.z-surfaceDepth)*8.0/max(abs(shadowProjection[2][2]),1e-5);
+    vec2 axis=normalize(vec2(0.88,0.47)+0.35*s.xy);
+    float radius=(PRISM_LIGHT==2 ? 3.8 : 2.3)*smoothstep(0.03,2.8,travel);
+    vec2 stepUV=axis*radius/float(shadowMapResolution);
+    vec2 lo=clamp(s.xy-stepUV,vec2(0.0),vec2(1.0)), hi=clamp(s.xy+stepUV,vec2(0.0),vec2(1.0));
+    float a=textureLod(shadowtex0,lo,0.0).r, b=textureLod(shadowtex0,hi,0.0).r;
+    float band=step(s.z-0.00005,b)-step(s.z-0.00005,a);
+    float strength=daytime*(PRISM_LIGHT==2 ? 0.50 : 0.26)*smoothstep(0.03,0.6,travel);
+    return base * (1.0 + strength * vec3(band,0.12*abs(band),-band));
+}
+#endif
 vec3 shadowTint(vec3 clip) {
 #ifdef SHADOWS
     vec3 s = shadowUv(clip);
@@ -33,9 +51,19 @@ vec3 shadowTint(vec3 clip) {
         vec3 sides = textureLod(shadowcolor0, s.xy+texel, 0.0).rgb + textureLod(shadowcolor0, s.xy-texel, 0.0).rgb
                    + textureLod(shadowcolor0, s.xy+texel.yx, 0.0).rgb + textureLod(shadowcolor0, s.xy-texel.yx, 0.0).rgb;
         float focus = sat(length(c.rgb-0.25*sides)*2.0)*0.55*smoothstep(0.04,0.24,chroma);
+#if defined PRISM_RECEIVER && PRISM_LIGHT > 0
+        vec3 filtered = mix(vec3(0.94), dye * (1.0+focus), sat(c.a*1.65 + 0.45*chroma));
+        return prismSun(filtered,s,textureLod(shadowtex0,s.xy,0.0).r);
+#else
         return mix(vec3(0.94), dye * (1.0+focus), sat(c.a*1.65 + 0.45*chroma));
+#endif
+#else
+#if defined PRISM_RECEIVER && PRISM_LIGHT > 0
+        vec3 filtered=mix(vec3(0.94), g / max(max(g.r,max(g.g,g.b)),0.05),sat(c.a*1.5));
+        return prismSun(filtered,s,textureLod(shadowtex0,s.xy,0.0).r);
 #else
         return mix(vec3(0.94), g / max(max(g.r, max(g.g, g.b)), 0.05), sat(c.a * 1.5));
+#endif
 #endif
     }
 #endif

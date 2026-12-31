@@ -76,10 +76,23 @@ vec4 clouds(vec3 d, vec3 sun, vec3 direct, vec3 ambient, out float dist) {
     return vec4(sum, 1.0 - trans) * fade;
 }
 
+#if CLOUDS == 4
+#include "/lib/cumulus.glsl"
+#endif
 // How much sun or moon light gets past the clouds to a point in the world.
 float cloudShade(vec3 w, vec3 l, float dither, int taps) {
 #if CLOUDS > 0 && defined CLOUD_SHADOWS
     float amount = (1.0 - rainStrength) * smoothstep(0.08, 0.24, l.y);
+#if CLOUDS == 4
+    if (amount <= 0.0 || w.y > cumulusTop() || !realSky()) return 1.0;
+    float shade = 0.0;
+    for (int i = 0; i < taps; i++) {                                                // a few heights inside the layer stand for all of it
+        float high = CUMULUS_LOW + CUMULUS_TALL * (0.10 + 0.34 * (float(i) + (taps > 1 ? dither : 0.35)) / float(taps));
+        vec3 p = w + l / l.y * max(high - w.y, 0.0); p.xz += cumulusDrift();
+        shade += cumulusBody(p, 900.0, false);
+    }
+    return 1.0 - 0.80 * amount * (1.0 - exp(-3.0 * shade / float(taps)));
+#endif
     if (amount <= 0.0 || w.y > CLOUD_Y - 5.0 || !realSky()) return 1.0;
     vec2 p = w.xz + l.xz / l.y * (CLOUD_Y + 5.0 - w.y) + vec2(frameTimeCounter * 0.55 + float(worldDay % 64) * 311.0, 40.0);
     float s = 0.0;

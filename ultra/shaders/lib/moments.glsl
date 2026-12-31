@@ -69,6 +69,13 @@ vec3 paneDrops(vec2 s) {
 float paneFrost(vec2 s, float amount) {
     vec2 p = (floor(s * 32.0) + 0.5) / 32.0, f = fract(p), a = min(f, 1.0 - f);
     float corner = 1.0 / (1.0 / (a.x + 0.02) + 1.0 / (a.y * mix(0.6, 1.0, step(0.5, f.y)) + 0.02));   // deepest in the corners and along the sill
+#if TEX_MARKS == 1
+    // Feathers reach in from the frame, thick at the edge and glassy between their barbs.
+    f = fract(s); a = min(f, 1.0 - f);
+    corner = 1.0 / (1.0 / (a.x + 0.02) + 1.0 / (a.y * mix(0.6, 1.0, step(0.5, f.y)) + 0.02));
+    float g = packFern(s * 0.62 + 0.13), deep = (0.13 + 0.10 * cloudy(floor(s) * 3.7 + 5.0)) * amount, in2 = corner * 0.8 - 0.012;
+    return max(smoothstep(deep, deep * 0.35, in2 + 0.12 * (1.0 - g)) * (0.25 + 1.35 * g), smoothstep(deep * 0.75, 0.0, in2) * (0.30 + 0.60 * g)) * smoothstep(0.02, 0.35, amount);
+#endif
     float fern = abs(cloudy(p * 13.0) - 0.5) * 0.10 + abs(cloudy(p * 29.0 + 9.0) - 0.5) * 0.07;
     float reach = (0.07 + 0.07 * cloudy(floor(s) * 3.7 + 5.0)) * amount;
     return smoothstep(reach, reach * 0.25, corner * 0.8 + fern - 0.012) * smoothstep(0.02, 0.35, amount);

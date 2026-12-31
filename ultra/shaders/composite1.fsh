@@ -1,15 +1,35 @@
 #version 430 compatibility
 // Traces reflections and keeps a running average on rough surfaces, where single rays are noisy.
 #include "/lib/common.glsl"
+#if LUNA_SR > 0
+#include "/lib/lunasr.glsl"
+#endif
 #include "/lib/palette.glsl"
 #include "/lib/sky.glsl"
 #include "/lib/shadow.glsl"
 #include "/lib/voxel.glsl"
 uniform sampler2D colortex0, colortex1, colortex2, colortex6, colortex7, colortex12, colortex14, depthtex0, depthtex1;
 #include "/lib/bounce.glsl"
+#if PATH_TRACE == 1
+#include "/lib/path.glsl"
+#endif
 in vec2 uv;
 flat in vec3 sun, L, direct, ambient;
+#if LUNA_SR > 0 && LUNA_FX > 0 && FX_SMOKE > 0
+// After the opaque resolve, target 5 is free and matches the reflection
+// raster. Keep the expensive volumetric fog on a separate, smaller grid.
+#include "/lib/light.glsl"
+#define FX_MARCH
+#include "/lib/fx.glsl"
+#include "/lib/fx_light.glsl"
+#include "/lib/fx_noise.glsl"
+#include "/lib/fx_smoke.glsl"
+#include "/lib/fx_ice.glsl"
+/* RENDERTARGETS: 14,5 */
+layout(location = 1) out vec4 outSmoke;
+#else
 /* RENDERTARGETS: 14 */
+#endif
 layout(location = 0) out vec4 outMirror;
 
 vec4 skyMirror(vec3 d) {
@@ -51,9 +71,27 @@ vec4 trace(vec3 view, vec3 r, float dither) {
     return vec4(0.0);
 }
 void main() {
+#if LUNA_SR > 0 && LUNA_FX > 0 && FX_SMOKE > 0
+    // Smoke also covers sky and matte blocks. Use the unsnapped pixel centre
+    // matching resolveSmoke, before any reflection-specific early exit.
+    outSmoke = vec4(0.0, 0.0, 0.0, 1.0);
+    if (isEyeInWater == 0 && fxLive() != 0u) {
+        float z = textureLod(depthtex0, uv, 0.0).r;
+        vec3 p = viewToPlayer(screenToView(uv, z));
+        float d = length(p);
+        vec3 ray = p / max(d, 1e-4);
+        outSmoke = fxSmoke(ray, fxIceHit(ray, z < 1.0 ? d : 1e5).t,
+                           ditherIGN(gl_FragCoord.xy + 17.0), sun, L, direct, ambient);
+    }
+#endif
     outMirror = vec4(0.0, 0.0, 0.0, -1.0);
 #if REFLECTIONS > 0
+#if LUNA_SR > 0
+    ivec2 px = lunaPixel(uv);
+    vec2 uv = lunaUV(px);
+#else
     ivec2 px = ivec2(gl_FragCoord.xy);
+#endif
     float depth = texture(depthtex0, uv).r;
     vec4 nd = texture(colortex2, uv);
     if (depth >= 1.0 || depth <= 0.56 || nd.z <= 0.05) return;
@@ -99,7 +137,19 @@ void main() {
         vec3 o = grid + gn * 0.03;
         Hit h = walk(o, r, 96, 0.9);
         if (h.solid) {
+#if PATH_TRACE == 1
+            vec3 seen;
+            if (rough > 0.08 && voxLevel(h.v) == 0u) {                              // blurred anyway, so the noise of a path can settle
+                pathStart(px, 23);
+                vec3 q = o + r * h.t + h.n * 0.02, way; float far2;
+                Lamps known = lampsNear(q, 2);
+                seen = sunLight(q, h.n, L, direct) + lampLight(q, h.n, known, 4, way, far2)
+                     + pathFrom(q, h.n, known, pathRandom().xy, L, direct, ambient, sq(data.y), mix(1.18, 1.75, nightAmount(sun.y)), 2, 48);
+                seen *= voxColor(h.v) * h.tint;
+            } else seen = landed(h, o + r * h.t, L, direct, ambient, open) * h.tint;
+#else
             vec3 seen = landed(h, o + r * h.t, L, direct, ambient, open) * h.tint;
+#endif
 #if DETAIL_MODE > 0
             if (voxLevel(h.v) == 0u && (voxKind(h.v) == 4u || voxKind(h.v) == 5u)) {
                 vec3 start = o + r * h.t + h.n * 0.025, again = reflect(r, h.n);
@@ -127,7 +177,13 @@ void main() {
         vec4 pc = gbufferPreviousProjection * (gbufferPreviousModelView * vec4(before, 1.0));
         vec2 pu = pc.xy / pc.w * 0.5 + 0.5;
         if (pc.w > 0.0 && all(greaterThanEqual(pu, vec2(0.0))) && all(lessThan(pu, vec2(1.0)))) {
+#if LUNA_SR > 0
+            ivec2 dim = textureSize(colortex14, 0);
+            vec4 past = texelFetch(colortex14, min(ivec2(pu * vec2(dim)), dim - 1), 0);
+            if (frameCounter < 2 || length(cameraPosition - previousCameraPosition) > 3.0) past.a = -1.0;
+#else
             vec4 past = texelFetch(colortex14, ivec2(pu * vec2(viewWidth, viewHeight)), 0);
+#endif
             float expect = length(before);
             if (past.a > 0.0 && abs(past.a - expect) < 0.10 + expect * 0.03 && !any(isnan(past)) && !any(isinf(past))) {
                 float keep = smoothstep(0.08, 0.18, rough) * mix(0.70, 0.94, sat(rough * 2.2));

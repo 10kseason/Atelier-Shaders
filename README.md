@@ -2,21 +2,39 @@
 
 설산의 크리스마스 마을을 위해 만든 Minecraft Java용 Iris 셰이더팩입니다. 일반판과 광선 추적을 넣은 울트라, 두 가지가 있습니다.
 
-[울트라 1.5.1 ZIP 다운로드](https://github.com/10kseason/Atelier-Shaders/releases/download/Stable1.5.1/LunaAtelier-Shader-Ultra-1.5.1.zip) · [일반판 1.2 릴리스](https://github.com/10kseason/Atelier-Shaders/releases/tag/stable1.2)
+[울트라 1.6.0 ZIP 다운로드](https://github.com/10kseason/Atelier-Shaders/releases/download/Stable1.6.0/LunaAtelier-Shader-Ultra-1.6.0.zip) · [1.6.0 릴리스 노트](https://github.com/10kseason/Atelier-Shaders/releases/tag/Stable1.6.0) · [일반판 1.2 릴리스](https://github.com/10kseason/Atelier-Shaders/releases/tag/stable1.2)
 
 [울트라 호환 텍스처팩 Vanilla128 PBR full-v3 다운로드](https://github.com/10kseason/Atelier-Shaders/releases/download/Stable1.5.1/Vanilla128-PBR-full-v3.zip) · 선택 설치 · `resourcepacks` 폴더
+
+## 울트라 1.6.0
+
+ZIP을 풀지 않고 `shaderpacks` 폴더에 넣은 뒤 Iris에서 선택하세요. 처음에는 **울트라** 프로필로 시작하며 **LunaSR은 기본으로 꺼져 있습니다.**
+
+| 사용 목적 | 프로필 | LunaSR | 이펙트 해상도 |
+|---|---|---|---|
+| 세밀한 조명과 선명한 효과 | 맥스 (품질) | 성능 (50%) | 선명 |
+| 이동 중 부하 줄이기 | 맥스 (최적화) | 성능 (50%) | 절약 |
+
+- **LunaSR**은 블록의 원래 색상과 깊이를 이용해 조명과 반사를 복원합니다. 연기, 안개, 폭발과 빛 번짐의 해상도를 별도로 조절할 수 있습니다.
+- **두 맥스 프로필**은 패스 트레이싱, 입체 구름, 출렁이는 물과 식생 시뮬레이션을 함께 켭니다. 사진 찍기 프로필에서는 풀 패스 트레이싱과 수면 시뮬레이션이 꺼집니다.
+- **빛과 환경** 메뉴에서 유리·얼음 분광, 충격파 연동, 눈의 명암 적응과 동적 물고임을 조절하세요.
+- **풀, 가지, 깃발** 메뉴에서 밟힌 풀과 바람에 흔들리는 가지, 천의 움직임을 설정합니다. 달빛 깃발은 해당 블록을 제공하는 아틀리에 모드가 필요합니다.
+
+별도 모드 없이 마법 효과를 보려면 **마법 효과 → 저절로 보여주기 → 폭발**을 선택하세요. 마법 충격파는 주변 연기를 밀고 수면에 파문을 만듭니다. 일반 TNT와 크리퍼 폭발은 감지하지 않습니다.
+
+[울트라 1.6.0 사용 안내](ultra/README.ko.txt) · [이전 정식 릴리스](https://github.com/10kseason/Atelier-Shaders/releases/tag/Stable1.5.1)
 
 ## 울트라 1.5.1
 
 **지하 용암의 붉은 안개가 벽이나 지면 너머로 새는 문제를 수정했습니다.** 용암과 다른 광원의 빛을 분리해, 화면에 보이는 용암 표면에만 안개를 더합니다. 등불과 모닥불의 안개는 그대로 유지됩니다.
 
-1.5부터 **맥스와 사진 찍기는 같은 최고 화질**을 사용합니다. 두 프리셋 모두 아웃포커스(DOF)가 꺼져 있습니다. 그림자 지도 해상도는 8192이며 간접광 광선은 8개입니다. 프레임이 낮으면 울트라나 울트라 순한맛을 선택하세요.
+1.5.1에서는 맥스와 사진 찍기가 같은 최고 화질을 사용했습니다. 두 프리셋의 아웃포커스(DOF)는 꺼져 있었으며 그림자 지도 해상도는 8192, 간접광 광선은 8개였습니다.
 
 - **빛과 그림자** — 가까운 계단과 반 블록의 빈 공간을 광선이 통과합니다. 등불의 부드러운 그림자와 색유리 투과광, 금속과 얼음의 2차 반사를 더했습니다.
 - **눈과 물** — 바람과 등불에 따라 달라지는 눈, 발자국, 수중 굴절과 전반사, 물가의 거품을 표현합니다.
 - **하늘과 화면** — 달무리와 선독, 높은 곳에서 보이는 운해, 폭풍 구름과 번개를 추가하고 밝은 부분의 색과 움직일 때의 잔상을 다듬었습니다.
 
-자세한 설정과 표현 범위는 [울트라 사용 안내](ultra/README.ko.txt)를 참고하세요.
+이전 버전의 설정과 표현 범위는 [울트라 1.5.1 사용 안내](https://github.com/10kseason/Atelier-Shaders/blob/Stable1.5.1/ultra/README.ko.txt)를 참고하세요.
 
 ## 울트라 1.4.1
 
@@ -71,7 +89,7 @@
 | 텍스처팩 | 그림만 | LabPBR 재질: 요철, 거칠기, 금속, 발광, 파인 틈 |
 | 그 밖 | 오로라, 은하수, 네모 구름, 눈송이, 웅덩이, 온천 물빛 | 일반판 전체 + 입체 구름, 쌓이는 눈, 번지는 그림자, 표면 요철, 온천 김, 밝기 적응, 아웃포커스 |
 
-실측 기록은 RTX 4060 Ti, QHD, '맥스' 설정 하나입니다. 울트라 1.3은 프레임 제한 120에서 평균 60프레임을 넘었습니다. 울트라 1.0은 40~50프레임이었습니다. 화면에 무엇이 있는지에 따라 크게 달라집니다. 다른 그래픽카드의 결과는 확인하지 않았습니다.
+이전 버전에서 RTX 4060 Ti, QHD, '맥스'로 측정한 기록입니다. 울트라 1.3은 프레임 제한 120에서 평균 60프레임을 넘었고 울트라 1.0은 40~50프레임이었습니다. 1.6.0의 게임 내 프레임은 아직 확인하지 않았습니다.
 
 ### LabPBR 텍스처팩
 
@@ -87,12 +105,12 @@ ZIP은 압축을 풀지 않고 게임 폴더에 넣습니다. 울트라만 사�
 
 | 다운로드 | 넣을 폴더 | 게임에서 적용하는 방법 |
 |---|---|---|
-| [울트라 1.5.1](https://github.com/10kseason/Atelier-Shaders/releases/download/Stable1.5.1/LunaAtelier-Shader-Ultra-1.5.1.zip) 또는 [일반판 1.2](https://github.com/10kseason/Atelier-Shaders/releases/tag/stable1.2) | `shaderpacks` | 그래픽 API를 OpenGL로 설정한 뒤 Iris 셰이더 팩 목록에서 선택 |
+| [울트라 1.6.0](https://github.com/10kseason/Atelier-Shaders/releases/download/Stable1.6.0/LunaAtelier-Shader-Ultra-1.6.0.zip) 또는 [일반판 1.2](https://github.com/10kseason/Atelier-Shaders/releases/tag/stable1.2) | `shaderpacks` | 그래픽 API를 OpenGL로 설정한 뒤 Iris 셰이더 팩 목록에서 선택 |
 | [Vanilla128 PBR full-v3](https://github.com/10kseason/Atelier-Shaders/releases/download/Stable1.5.1/Vanilla128-PBR-full-v3.zip) (선택) | `resourcepacks` | 설정 → 리소스 팩에서 활성화한 뒤 울트라 셰이더 설정 → 재질 → 텍스처팩 재질 읽기 켜기 |
 
 셰이더를 소스에서 직접 만들려면 `python tools/pack.py`를 실행하고 `dist/`를 확인하세요. Vanilla128 PBR은 릴리스에서 별도로 받습니다.
 
-이전 버전의 확인 환경은 Minecraft 26.4.1, Iris 1.12.5, Sodium 0.9.4입니다. 울트라 1.5.1은 셰이더 컴파일과 OpenGL 렌더링 검사를 통과했습니다. 게임 내 호환성과 프레임은 아직 확인하지 않았습니다. 설정 메뉴는 한국어와 영어를 지원합니다.
+이전 버전의 확인 환경은 Minecraft 26.4.1, Iris 1.12.5, Sodium 0.9.4입니다. 울트라 1.6.0은 셰이더 컴파일과 OpenGL 모의 장면 검사를 통과했습니다. 실제 게임 내 호환성과 프레임은 아직 확인하지 않았습니다. 설정 메뉴는 한국어와 영어를 지원합니다.
 
 온천 물빛, 도리이 길 안개, 유리 지붕 아래의 눈 막기는 루나의 아틀리에 마을 좌표에 맞춰져 있습니다. 다른 월드에서는 **눈과 물 → 아틀리에 마을 연출**을 끄세요.
 
@@ -108,12 +126,14 @@ ZIP은 압축을 풀지 않고 게임 폴더에 넣습니다. 울트라만 사�
 - `ultra/shaders/lib/atmosphere.glsl`, `snow_detail.glsl`, `water_optics.glsl` · 대기 산란, 설면의 요철과 발자국, 물과 얼음의 굴절
 - `ultra/shaders/shadowcomp.csh` · 등불 빛 퍼뜨리기
 - `ultra/shaders/deferred.fsh` · 간접광 추적과 누적, `deferred1`~`4`는 잡티 제거
+- `ultra/shaders/deferred5.fsh`, `deferred6.fsh`, `lib/lunasr.glsl` · 표면 조명과 LunaSR 복원
+- `ultra/shaders/shadowcomp_a.csh`~`shadowcomp_l.csh` · 마법·자연 효과, 수면, 풀과 가지, 깃발, 동적 물고임
 - `ultra/shaders/lib/solid_fsh.glsl` · LabPBR 재질과 파인 틈
 - `ultra/shaders/composite1.fsh`, `composite2.fsh` · 반사 추적과 잡티 제거
 - `ultra/shaders/item.properties` · 금속으로 볼 갑옷과 도구 표
 - `block.properties` · 블록 종류와 등불 색 표. 새 가구나 등불을 추가하면 여기에 이름을 적습니다.
 
-`python tools/check.py`는 두 팩의 기본·경량·효과 끄기 조합과 울트라의 맥스·사진 찍기 프리셋을 컴파일합니다. `glslangValidator`가 필요합니다. 실제 화면은 게임에서 확인하세요.
+`python tools/check.py`는 두 팩의 기본·경량·효과 끄기 조합과 울트라 순한맛, 두 맥스 프로필, 사진 찍기, LunaSR 조합을 컴파일합니다. `glslangValidator`가 필요합니다. 실제 화면은 게임에서 확인하세요.
 
 ## 한계
 

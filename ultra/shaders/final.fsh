@@ -4,6 +4,9 @@
 #include "/lib/palette.glsl"
 #include "/lib/tiles.glsl"
 uniform sampler2D colortex0, colortex5, colortex8;
+#if LUNA_SR > 0 && LUNA_FX > 0
+uniform sampler2D colortex12;
+#endif
 #if DETAIL_MODE > 0
 uniform sampler2D colortex1;
 #endif
@@ -19,11 +22,21 @@ float block(vec2 p, vec2 c, float r, float soft) {
 vec3 bloomAt(vec2 t) {
     vec3 sum = vec3(0.0);
     const float w[6] = float[6](0.30, 0.24, 0.18, 0.13, 0.09, 0.06);
+#if LUNA_SR > 0 && LUNA_FX > 0
+    vec2 texel = 1.0 / vec2(textureSize(colortex12, 0));
+#elif LUNA_SR > 0
+    vec2 texel = 0.5 / vec2(textureSize(colortex5, 0));
+#else
     vec2 texel = 1.0 / vec2(viewWidth, viewHeight);
+#endif
     for (int i = 0; i < 6; i++) {
         vec4 r = tileRect(i);
         vec2 p = clamp(r.xy + t * r.zw, r.xy + texel, r.xy + r.zw - texel);
+#if LUNA_SR > 0 && LUNA_FX > 0
+        sum += unpackBloom(texture(colortex12, p).rgb) * w[i];
+#else
         sum += texture(colortex5, p).rgb * w[i];
+#endif
     }
     return sum;
 }
@@ -50,11 +63,32 @@ vec3 tone(vec3 c) {
 void main() {
     vec2 px = 1.0 / vec2(viewWidth, viewHeight);
     vec3 c = texture(colortex0, uv).rgb;
+#if defined AUTO_EXPOSURE && EYE_ADAPT > 0
+    vec2 response = sat(texelFetch(colortex8,ivec2(1,0),0).ba);
+    float refocus = max(response.x,0.52*response.y);
+    if (refocus>0.015) {
+        // Ease focus only during a large luminance transition. The HUD is drawn later.
+        vec2 r=px*(1.0+1.7*refocus);
+        vec3 nearby=textureLod(colortex0,uv+r,0.0).rgb + textureLod(colortex0,uv-r,0.0).rgb
+                   +textureLod(colortex0,uv+vec2(r.x,-r.y),0.0).rgb + textureLod(colortex0,uv+vec2(-r.x,r.y),0.0).rgb;
+        c=mix(c,0.25*nearby,0.16*refocus);
+    }
+#endif
+#if LUNA_SR > 0
+    if (LUNA_SR_SHARP > 0.0) {
+#else
     if (SHARPEN > 0.0) {
+#endif
         vec3 a = texture(colortex0, uv + vec2(px.x, 0.0)).rgb, b = texture(colortex0, uv - vec2(px.x, 0.0)).rgb;
         vec3 d = texture(colortex0, uv + vec2(0.0, px.y)).rgb, e = texture(colortex0, uv - vec2(0.0, px.y)).rgb;
         vec3 lo = min(c, min(min(a, b), min(d, e))), hi = max(c, max(max(a, b), max(d, e)));
-#if DETAIL_MODE > 0
+#if LUNA_SR > 0
+        // Back off near high-contrast silhouettes and in noisy deep shadows.
+        float span = luma(hi - lo) / (0.035 + luma(hi));
+        float strength = LUNA_SR_SHARP * (1.0 - 0.72 * smoothstep(0.35, 0.9, span))
+                       * mix(0.4, 1.0, smoothstep(0.002, 0.035, luma(c)));
+        c = clamp(c + (c - 0.25 * (a + b + d + e)) * strength, lo, hi);
+#elif DETAIL_MODE > 0
         int mat = decodeMaterial(texelFetch(colortex1,ivec2(gl_FragCoord.xy),0).b);
         float detail = mat==M_SNOW ? 0.48 : mat==M_WATER || mat==M_ICE ? 0.68 : mat==M_PLAIN ? 1.16 : 0.92;
         c = clamp(c+(c-0.25*(a+b+d+e))*SHARPEN*detail,lo,hi);
@@ -91,6 +125,11 @@ void main() {
     gain = EXPOSURE * clamp(pow(0.23 / seen, 0.36), 0.50, 2.2) * mix(1.0, 0.92, night);
 #endif
     c = tone(c * gain);
+#if defined AUTO_EXPOSURE && EYE_ADAPT > 0
+    float bright=smoothstep(0.22,0.94,luma(c));
+    c=mix(c,vec3(1.0,0.985,0.95),0.085*response.x*bright);
+    c=mix(c,vec3(luma(c))*vec3(0.91,0.99,1.12),0.17*response.y*(1.0-bright));
+#endif
     float y = luma(c);
     c = mix(vec3(y), c, SATURATION);
     c = mix(c, c * c * (3.0 - 2.0 * c), 0.16);

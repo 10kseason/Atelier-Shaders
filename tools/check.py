@@ -1,4 +1,4 @@
-"""Compile the three base option sets and the Ultra Max and Photo presets.
+"""Compile the base option sets, Ultra presets and LunaSR combinations.
 
 Usage: python tools/check.py        (needs glslangValidator on PATH)
 """
@@ -36,11 +36,13 @@ with tempfile.TemporaryDirectory() as tmp:
         if pack == "ultra":
             # The default settings leave the advanced optics code out of the shader.
             props = (base / "shaders.properties").read_text("utf8")
-            for preset in ("MAX", "PHOTO"):
+            for preset in ("EASY", "MAXFAST", "MAX", "PHOTO"):
                 match = re.search(rf"^profile\.{preset}\s*=\s*(.+)$", props, re.M)
                 if not match:
                     raise ValueError(f"Missing Ultra profile: {preset}")
                 variants[preset] = dict(pair.split("=", 1) for pair in match[1].split())
+            variants["MAX_SR"] = dict(variants["MAX"], LUNA_SR="4", LUNA_FX="1")
+            variants["MAXFAST_SR"] = dict(variants["MAXFAST"], LUNA_SR="2", LUNA_FX="0")
         for f in sorted(p for p in base.iterdir() if p.suffix in STAGE):
             for name, options in variants.items():
                 head, *body = expand(f, base)
